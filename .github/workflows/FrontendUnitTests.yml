@@ -32,4 +32,5 @@ jobs:
           deno-version: 'v2.9.x'
 
       - name: Run unit tests
+        working-directory: frontend
         run: deno test
