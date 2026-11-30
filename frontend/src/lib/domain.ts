@@ -1,9 +1,9 @@
 import { DataType } from "$lib/business/typing/datatype.ts";
 
 export class PossibleMediaDomain {
-    @DataType('number', { isMap: true })
-    self!: Map<string, number>;
-} 
+    @DataType('number', { isMap: true, isSelf: true })
+    self!: Record<string, number>;
+}
 
 export type GuessDomain = {
     title: string;

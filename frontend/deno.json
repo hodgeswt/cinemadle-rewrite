@@ -1,3 +1,6 @@
 {
-  "exclude": ["dist/", ".svelte-kit/"]
+  "exclude": ["dist/", ".svelte-kit/"],
+  "imports": {
+    "$lib/": "./src/lib/"
+  }
 }

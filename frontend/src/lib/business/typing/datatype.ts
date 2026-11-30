@@ -1,3 +1,9 @@
+// Decorator metadata needs Symbol.metadata, which most runtimes (browsers, Node) lack.
+// Bundlers fall back to Symbol.for('Symbol.metadata') when it's absent, so define it
+// to that same value before any decorated class is evaluated.
+// deno-lint-ignore no-explicit-any
+(Symbol as any).metadata ??= Symbol.for('Symbol.metadata');
+
 export type TString = 'string';
 export type TNumber = 'number';
 export type TBoolean = 'boolean';
@@ -77,4 +83,11 @@ export function DataType(dataType: TPrimitive | Ctor, opts?: DataTypeOpts) {
 
     d.set(context.name, { dataType, ... opts });
   }
+}
+
+/** Reads the validation field metadata off a decorated class. */
+export function getFieldMetadata(ctor: Ctor): Map<string, InternalDataTypeOpts> {
+  // deno-lint-ignore no-explicit-any
+  const objMetadata = (ctor as any)[Symbol.metadata];
+  return objMetadata?.[dataTypeMetaKey] ?? new Map();
 }

@@ -1,6 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
+import { type Span } from '$lib/trace/trace.ts';
 import type { Ctor, InternalDataTypeOpts, TPrimitive } from "./datatype.ts";
-import { dataTypeMetaKey, isTPrimitive } from './datatype.ts';
+import { getFieldMetadata, isTPrimitive } from './datatype.ts';
 
 type ValidationFunc = (obj: unknown, errCallback?: ValidationErrCallback) => boolean;
 
@@ -91,15 +92,19 @@ function ValidateField(val: any, ctx: FieldValidationContext): void {
   });
 }
 
-export function Validate<C extends Ctor>(ctor: C, obj: any, errCallback?: ValidationErrCallback): obj is InstanceType<C> {
+export function Validate<C extends Ctor>(ctor: C, obj: any, errCallback?: ValidationErrCallback, span?: Span): obj is InstanceType<C> {
+  span?.addEvent('functionCalled', { 'name': 'Validate' } );
+  
   const err = errCallback ? errCallback : noopErr;
   if (obj === null || obj === undefined) {
+    span?.setAttribute('obj.null', true);
     err("expected obj to be non-null");
     return false;
   }
 
-  const objMetadata = (ctor as any)[Symbol.metadata]
-  const fieldsToValidate: Map<string, InternalDataTypeOpts> = objMetadata?.[dataTypeMetaKey] ?? [];
+  span?.setAttribute('obj.null', false);
+
+  const fieldsToValidate = getFieldMetadata(ctor);
 
   const selfProp = fieldsToValidate.entries().find(([_, v]) => v.isSelf === true)
   if (selfProp) {
@@ -125,7 +130,8 @@ export function Validate<C extends Ctor>(ctor: C, obj: any, errCallback?: Valida
   for (const [k, v] of fieldsToValidate.entries()) {
     const ctx = new FieldValidationContext(k, v);
 
-    if (!(k in obj)) {
+    if (!(k in obj) || obj[k] === null || obj[k] === undefined) {
+      // absent, or explicitly null/undefined (the API sends null for unset fields)
       if (!v.optional) {
         ctx.addError(`Absent required property ${k}`);
       }
@@ -146,9 +152,9 @@ export function Validate<C extends Ctor>(ctor: C, obj: any, errCallback?: Valida
 function getValidator(dataType: Ctor | TPrimitive): ValidationFunc {
   let validator: ValidationFunc;
   if (isTPrimitive(dataType)) {
-    validator = (i: any): boolean => getPrimitiveValidator(dataType as TPrimitive)(i);
+    validator = (i: any, e?: ValidationErrCallback): boolean => getPrimitiveValidator(dataType as TPrimitive)(i, e);
   } else {
-    validator = (i: any): boolean => Validate(dataType as Ctor, i);
+    validator = (i: any, e?: ValidationErrCallback): boolean => Validate(dataType as Ctor, i, e);
   }
 
   return validator;

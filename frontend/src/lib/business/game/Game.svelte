@@ -2,7 +2,11 @@
   import BuyMeAPizza from "$lib/ui/BuyMeAPizza.svelte";
   import HintsDisplay from "$lib/ui/HintsDisplay.svelte";
   import { flip } from "svelte/animate";
-  import { getAnswer, getCustomGameAnswer, validateAndRefreshToken } from "$lib/middleware";
+  import {
+    getAnswer,
+    getCustomGameAnswer,
+    validateAndRefreshToken,
+  } from "$lib/middleware";
   import { onMount } from "svelte";
   import { userStore, hintsStore } from "$lib/stores";
   import { toast } from "svelte-sonner";
@@ -16,6 +20,8 @@
   import InputBox from "./subcomponents/InputBox.svelte";
   import SearchResults from "./subcomponents/SearchResults.svelte";
   import Guess from "./subcomponents/Guess.svelte";
+  import { withSpan } from "$lib/trace/trace";
+  import { isoDateNoTime } from "$lib/util";
 
   type PropsType = {
     gameId: string;
@@ -39,61 +45,79 @@
   };
 
   onMount(async () => {
-    try {
-      game.guessService = guessService;
-      game.isCustomGame = isCustomGame;
+    await withSpan('game-onmount', async (span) => {
+      try {
+        game.guessService = guessService;
+        game.isCustomGame = isCustomGame;
 
-      let promises = [];
+        span.setAttribute('context.gameId', customGameId ?? isoDateNoTime() );
+        span.setAttribute('context.isCustomGame', customGameId ? true : false);
 
-      if ($userStore.loggedIn) {
-        promises.push(validateAndRefreshToken($userStore.jwt, $userStore.refreshToken));
-      }
+        let promises = [];
 
-      // the store may be holding cached daily hints; don't show them for a custom game
-      if (customGameId) {
-        hintsStore.clear();
-      }
-      refreshHints();
-
-      promises.push((async () => { 
-        const answer = customGameId
-          ? await getCustomGameAnswer(customGameId, $userStore.jwt)
-          : await getAnswer(gameId);
-        if (answer.error) {
-          throw new Error(answer.error!);
+        if ($userStore.loggedIn) {
+          promises.push(
+            validateAndRefreshToken($userStore.jwt, $userStore.refreshToken, span.spanId),
+          );
         }
 
-        game.answer = answer.data!;
-      })());
+        // the store may be holding cached daily hints; don't show them for a custom game
+        if (customGameId) {
+          hintsStore.clear();
+        }
 
-      promises.push(guessService.initialize());
-      
-      await Promise.allSettled(promises);
+        refreshHints(span?.spanId);
 
-      const prev = await guessService.getPreviousGuesses(customGameId);
-      if (!prev.ok) {
-        throw new Error(prev.error!);
+        promises.push(
+          (async () => {
+            const answer = customGameId
+              ? await getCustomGameAnswer(customGameId, $userStore.jwt, span.spanId)
+              : await getAnswer(gameId, span.spanId);
+            if (answer.error) {
+              throw new Error(answer.error!);
+            }
+
+            game.answer = answer.data!;
+          })(),
+        );
+
+        promises.push(guessService.initialize());
+
+        await Promise.allSettled(promises);
+
+        const prev = await guessService.getPreviousGuesses(customGameId, span);
+        if (!prev.ok) {
+          span.setStatus('ERROR');
+          throw new Error(prev.error!);
+        }
+
+        game.guesses = prev.data!;
+        game.gameLoading = false;
+      } catch (e) {
+        openError("Unable to contact server.");
+        span.setStatus('ERROR');
+        game.gameLoading = false;
       }
 
-      game.guesses = prev.data!;
-      game.gameLoading = false;
-      
-    } catch (e) {
-      openError("Unable to contact server.");
-      game.gameLoading = false;
-    }
+      span.setStatus('OK');
+    });
   });
 
   async function showShareSheet(_event: Event): Promise<void> {
-    const result = await guessService.getGameSummary(customGameId);
-    game.shareData = !result.ok ? [result.error!] : result.data!.summary;
-    game.dialogs?.open({
-      titleText: "your results",
-      dialogId: "results",
-      confirmButtonText: "close",
-      cancelButtonText: "share",
-      cancelCallback: () => deviceShare(),
-      body: shareSheet,
+    await withSpan('show-share-sheet', async (span) => {
+      span.setAttribute("game.id", customGameId ?? isoDateNoTime());
+      span.setAttribute("game.isCustomGame", customGameId ? true : false);
+
+      const result = await guessService.getGameSummary(customGameId, span);
+      game.shareData = !result.ok ? [result.error!] : result.data!.summary;
+      game.dialogs?.open({
+        titleText: "your results",
+        dialogId: "results",
+        confirmButtonText: "close",
+        cancelButtonText: "share",
+        cancelCallback: () => deviceShare(),
+        body: shareSheet,
+      });
     });
   }
 
@@ -106,7 +130,9 @@
       return;
     }
 
-    const url = isCustomGame ? `https://cinemadle.com/customGame/${gameId}` : "https://cinemadle.com";
+    const url = isCustomGame
+      ? `https://cinemadle.com/customGame/${gameId}`
+      : "https://cinemadle.com";
 
     navigator.share({
       title: "cinemadle",
@@ -116,16 +142,23 @@
   }
 
   async function makeGuess(guess: string): Promise<void> {
-    let result = customGameId
-      ? await guessService.guessCustomGame(customGameId, guess)
-      : await guessService.guess(guess);
+    await withSpan('make-guess', async (span) => {
+      span.setAttribute("guess.id", guess);
+      span.setAttribute("guess.gameId", customGameId ?? isoDateNoTime());
+      let result = customGameId
+        ? await guessService.guessCustomGame(customGameId, guess, undefined, span.spanId)
+        : await guessService.guess(guess, undefined, span.spanId);
 
-    if (!result.ok) {
-      openError(result.error!);
-      return;
-    }
+      if (!result.ok) {
+        openError('asdf' + result.error!);
+        span.setStatus('ERROR');
+        return;
+      }
 
-    game.guesses.push(result.data!);
+      game.guesses.push(result.data!);
+
+      span.setStatus('OK');
+    });
 
     // Refresh hints after successful guess (non-blocking)
     if (customGameId) {
@@ -136,12 +169,12 @@
     refreshHints();
   }
 
-  function refreshHints(): void {
+  function refreshHints(parentSpan?: string): void {
     if ($userStore.loggedIn) {
-      hintsStore.fetchHints($userStore.jwt, customGameId);
+      hintsStore.fetchHints($userStore.jwt, customGameId, parentSpan);
     } else {
       const anonUserId = localStorage.getItem("anonUserId");
-      hintsStore.fetchHintsAnon(anonUserId ?? "");
+      hintsStore.fetchHintsAnon(anonUserId ?? "", parentSpan);
     }
   }
 
@@ -189,7 +222,7 @@
     <HintsDisplay {gameId} />
   {/if}
 
-  <GameDialogs bind:this={game.dialogs} gameId={gameId} />
+  <GameDialogs bind:this={game.dialogs} {gameId} />
 
   <div class="guesses z-10">
     {#each game.noWinGuesses as _, i (_)}

@@ -1,6 +1,4 @@
-import { hasValue } from "$lib/util.ts";
 import { DataType } from "$lib/business/typing/datatype.ts";
-import { Validate } from "$lib/business/typing/validations.ts";
 
 export class SignUpErrorDto {
   @DataType('string', { isMap: true, isMapList: true })
@@ -60,7 +58,7 @@ export class Field {
 
 export class GuessDto {
   @DataType(Field, { isMap: true })
-  fields!: Map<string, Field>;
+  fields!: Record<string, Field>;
 
   @DataType('string')
   title!: string;
@@ -125,10 +123,25 @@ export class CustomGameDto {
 
 export class PossibleMediaDto {
   @DataType('number', { isMap: true, isSelf: true })
-  self!: Map<string, number>;
+  self!: Record<string, number>;
 }
 
 export class HintsResponseDto {
-  @DataType(Hints, { isMap: true, isSelf: true })
-  self!: Map<string, Hints>;
+  @DataType(Hints, { optional: true })
+  boxOffice?: Hints;
+
+  @DataType(Hints, { optional: true })
+  rating?: Hints;
+
+  @DataType(Hints, { optional: true })
+  year?: Hints;
+
+  @DataType(Hints, { optional: true })
+  creatives?: Hints;
+
+  @DataType(Hints, { optional: true })
+  cast?: Hints;
+
+  @DataType(Hints, { optional: true })
+  genre?: Hints;
 }

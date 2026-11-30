@@ -1,6 +1,7 @@
 import { FeatureFlagsDto } from "$lib/datamodel/dto.ts";
 import Logger from "$lib/logger.ts";
 import { get } from "$lib/middleware.ts";
+import { type Span } from '$lib/trace/trace.ts';
 import { Validate } from "../business/typing/validations.ts";
 
 export class FeatureFlagService {
@@ -23,17 +24,29 @@ export class FeatureFlagService {
         return false;
     }
 
-    public async initialize() {
+    public async initialize(span?: Span) {
         Logger.log("+FeatureFlagService.initialize");
-        if (this.lastRead !== 0 && this.lastRead + this.ttl > Date.now()) {
+        span?.addEvent('featureFlagServiceInitialized');
+        span?.setAttribute('featureFlagInitialize.ttl', this.ttl);
+        const now = Date.now();
+        span?.setAttribute('featureFlagInitialize.now', now);
+
+        if (this.lastRead !== 0 && this.lastRead + this.ttl > now) {
             Logger.log("-FeatureFlagService.initialize: early return");
             Logger.log("-FeatureFlagService.initialize");
+            span?.setAttribute('featureFlagInitialize.lastRead', this.lastRead);
+            span?.setAttribute('featureFlagInitialize.lastReadSet', false);
+            span?.setAttribute('featureFlagInitialize.earlyReturn', true);
             return;
         }
 
-        this.lastRead = Date.now();
+        span?.setAttribute('featureFlagInitialize.earlyReturn', false);
 
-        const result = await get("api/flags/all", null, null, undefined, true);
+        this.lastRead = Date.now();
+        span?.setAttribute('featureFlagInitialize.lastRead', this.lastRead);
+        span?.setAttribute('featureFlagInitialize.lastReadSet', true);
+
+        const result = await get("api/flags/all", null, null, undefined, true, span);
 
         if (!result.ok) {
             Logger.log("FeatureFlagService.initialize: bad response");
@@ -43,13 +56,14 @@ export class FeatureFlagService {
 
         const data = JSON.parse(result.data!);
 
-        if (!Validate(FeatureFlagsDto, data)) {
+        if (!Validate(FeatureFlagsDto, data, undefined, span)) {
             Logger.log("FeatureFlagService.initialize: bad data: {0}", data);
             Logger.log("-FeatureFlagService.initialize");
             return;
         }
 
         this.featureFlags = data.featureFlags;
+        span?.setAttribute('featureFlagInitialize.flagsSet', true);
 
         Logger.log("FeatureFlagService.initialize: got flags {0}", this.featureFlags)
         Logger.log("-FeatureFlagService.initialize");

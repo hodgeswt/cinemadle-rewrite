@@ -2,10 +2,11 @@ import { DataType } from "$lib/business/typing/datatype.ts";
 import { Validate } from "$lib/business/typing/validations.ts";
 import { err, ok, type Result } from '$lib/result.ts';
 import { activate } from "../business/typing/activator.ts";
+import { newSpan, type Span } from '$lib/trace/trace.ts';
 
 // deno-lint-ignore no-explicit-any
 type Ctor = new (...args: any) => object;
-type TypedMapper<T,R> = (x: T) => Result<R>;
+type TypedMapper<T, R> = (x: T) => Result<R>;
 
 class ApiRequest {
   @DataType('string')
@@ -32,23 +33,25 @@ class ApiRequest {
       method: ${this.method};
       authorization: ${this.authorization ? "***" : null} ]
       contentType: ${this.contentType}
-      queryParams: ${this.queryParams?.entries.length ?? 0}
+      queryParams: ${this.queryParams?.size ?? 0}
     `;
   }
 }
 
 export class StatusOnly {
-  constructor() {}
+  constructor() { }
 }
 
 export class RequestBuilder<T extends Ctor, R> {
   ctx: ApiRequest
   ctor: T
+  span: Span | undefined
 
   private readonly host = import.meta.env.VITE_API_ENDPOINT;
 
 
-  constructor(ctor: T) {
+  constructor(ctor: T, parentSpan?: string) {
+    this.span = newSpan('request', parentSpan);
     this.ctx = {
       mapper: (x: unknown) => ok(x),
       endpoint: "",
@@ -84,7 +87,7 @@ export class RequestBuilder<T extends Ctor, R> {
     return this;
   }
 
-  public WithMapper(mapper: (res: T) => Result<R>): RequestBuilder<T, R>  {
+  public WithMapper(mapper: (res: InstanceType<T>) => Result<R>): RequestBuilder<T, R> {
     this.ctx.mapper = mapper;
     return this;
   }
@@ -98,13 +101,18 @@ export class RequestBuilder<T extends Ctor, R> {
     let responseData: string;
     try {
       responseData = JSON.stringify(await apiResponse.data!.json());
+      this.span?.setAttribute("http.response.size", responseData.length);
     }
     catch (e) {
+      this.span?.setStatus('ERROR');
+      this.span?.setAttribute('exception', (e as Error).message);
+      this.span?.end();
+
       return err(`Error: unable to parse api response: ${e}`)
     }
 
-    const parsed = activate(this.ctor, JSON.parse(responseData));
-
+    const parsed = activate(this.ctor, JSON.parse(responseData), this.span?.spanId);
+    this.span?.end();
     if (!parsed.ok) {
       return err(`Error: got a valid api response, but was unable to parse to desired type: ${this.ctx.toString()}`);
     }
@@ -114,11 +122,12 @@ export class RequestBuilder<T extends Ctor, R> {
 
   public async ExecuteStatusOnly(): Promise<Result<number>> {
     const apiResponse = await this.DoRequest();
+    this.span?.end();
     if (!apiResponse.ok) {
-      return err(apiResponse.error!)
+      return err(apiResponse.error!, this.span)
     }
 
-    return ok(apiResponse.data!.status);
+    return ok(apiResponse.data!.status, this.span);
   }
 
   private GetMapper(): TypedMapper<InstanceType<T>, R> {
@@ -127,18 +136,28 @@ export class RequestBuilder<T extends Ctor, R> {
 
   private async DoRequest(): Promise<Result<Response>> {
     if (!Validate(ApiRequest, this.ctx) || this.ctor === undefined) {
+      this.span?.setAttribute('ApiRequestValidation.success', false);
       return err(`Unable to validate API request: ${this.ctx.toString()}`)
     }
+
+    this.span?.setAttribute('ApiRequestValidation.success', true);
 
     const endpoint = this.GetEndpoint();
     const queryParams = this.GetQueryParams();
     const uri = endpoint + queryParams;
 
+    this.span?.setAttribute("http.endpoint", endpoint);
+    this.span?.setAttribute("http.params", queryParams);
+
     const headers = this.BuildHeaders();
 
     try {
-      return ok(await fetch(uri, { headers: headers }));
+      const r = await fetch(uri, { headers: headers });
+      this.span?.setAttribute("http.response.statusCode", r.status);
+
+      return r.ok ? ok(r) : err('http error code');
     } catch (e) {
+      this.span?.setAttribute("http.response.failed", true);
       return err(`Unable to make request: ${e}`)
     }
   }
@@ -161,14 +180,15 @@ export class RequestBuilder<T extends Ctor, R> {
   }
 
   private GetQueryParams(): string {
-    let queryParams = '?';
-
-    for (const [key, value] of this.ctx.queryParams.entries()) {
-      queryParams + `${key}=${value}&`
+    if (!this.ctx.queryParams || this.ctx.queryParams.size === 0) {
+      return '';
     }
 
-    queryParams = queryParams.slice(0, -1);
+    const parts: string[] = [];
+    for (const [key, value] of this.ctx.queryParams.entries()) {
+      parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+    }
 
-    return queryParams;
+    return '?' + parts.join('&');
   }
 }

@@ -1,10 +1,11 @@
 import { get } from 'svelte/store';
-import { userStore } from "$lib/stores";
-import { type IGuessService } from './IGuessService';
-import { GuessService } from './GuessService.svelte';
-import { AnonGuessService } from "./AnonGuessService";
-import { FeatureFlagService } from './FeatureFlagService';
-import Logger from '$lib/logger';
+import { userStore } from "$lib/stores/index.ts";
+import { type IGuessService } from './IGuessService.ts';
+import { GuessService } from './GuessService.svelte.ts';
+import { AnonGuessService } from "./AnonGuessService.ts";
+import { FeatureFlagService } from './FeatureFlagService.ts';
+import Logger from '../logger.ts';
+import { withSpan } from "../trace/trace.ts";
 
 export class Container {
     private static _it: Container | null;
@@ -16,13 +17,17 @@ export class Container {
     private constructor() {
         Logger.log("+Container.ctor");
         this.authGuessService = new GuessService();
-        this.authGuessService.initialize();
-
         this.anonGuessService = new AnonGuessService();
-        this.anonGuessService.initialize();
-
         this.featureFlagService = new FeatureFlagService();
-        this.featureFlagService.initialize();
+
+        withSpan('container-init', async (span) => {
+            await Promise.all([
+                this.authGuessService.initialize(span.spanId),
+                this.anonGuessService.initialize(span.spanId),
+                this.featureFlagService.initialize(span)
+            ])
+        })
+
         Logger.log("-Container.ctor");
     }
 
@@ -34,7 +39,7 @@ export class Container {
         if (get(userStore).loggedIn) {
             return this.authGuessService;
         }
-        
+
         return this.anonGuessService;
     }
 
