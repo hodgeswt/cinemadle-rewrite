@@ -46,7 +46,7 @@ export class FeatureFlagService {
         span?.setAttribute('featureFlagInitialize.lastRead', this.lastRead);
         span?.setAttribute('featureFlagInitialize.lastReadSet', true);
 
-        const result = await get("api/flags/all", null, null, undefined, true, span);
+        const result = await get("api/flags/all", null, null, undefined, true, span?.spanId);
 
         if (!result.ok) {
             Logger.log("FeatureFlagService.initialize: bad response");
