@@ -1,10 +1,15 @@
+import { type Span } from "$lib/trace/trace.ts";
+
 export type Result<T> = {
   data: T | null;
   error: string | null;
   ok: boolean;
 };
 
-export function ok<T>(data: T): Result<T> {
+export function ok<T>(data: T, span?: Span): Result<T> {
+  span?.addEvent("functionCalled", { "name": "ok" } );
+  span?.setAttribute("resultM.status", "OK");
+  
   return {
     data: data,
     error: null,
@@ -12,7 +17,12 @@ export function ok<T>(data: T): Result<T> {
   } as Result<T>;
 }
 
-export function err<T>(error: string): Result<T> {
+export function err<T>(error: string, span?: Span): Result<T> {
+  span?.addEvent("functionCalled", { "name": "err" } );
+  span?.setAttribute("resultM.status", "ERROR");
+  span?.setAttribute("resultM.message", error);
+  span?.setStatus("ERROR");
+
   return {
     data: null,
     error: error,

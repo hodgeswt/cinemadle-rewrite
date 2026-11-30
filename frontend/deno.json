@@ -1,0 +1,10 @@
+{
+  "exclude": ["dist/", ".svelte-kit/"],
+  "imports": {
+    "$lib/": "./src/lib/"
+  },
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext"
+  }
+}
