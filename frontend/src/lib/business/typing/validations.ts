@@ -1,7 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { type Span } from '$lib/trace/trace.ts';
 import type { Ctor, InternalDataTypeOpts, TPrimitive } from "./datatype.ts";
-import { getFieldMetadata, isTPrimitive } from './datatype.ts';
+import { getFieldMetadata, isTPrimitive, TString } from './datatype.ts';
 
 type ValidationFunc = (obj: unknown, errCallback?: ValidationErrCallback) => boolean;
 
@@ -199,12 +199,12 @@ function validateBoolean(obj: unknown, errCallback?: ValidationErrCallback): obj
 function validateNumber(obj: unknown, errCallback?: ValidationErrCallback): obj is number {
   const x = notNull(obj) && typeof obj === 'number';
   if (!x) {
-    if (!isNaN(Number(obj))) {
-      errCallback?.(`expected obj ${obj} to be a number`);
-      return false;
-    } else {
+    if (typeof obj === TString && /d+/.test(obj as string)) {
       return true;
     }
+    
+    errCallback?.(`expected obj ${obj} to be a number`);
+    return false;
   }
 
   return x;
