@@ -199,7 +199,7 @@ function validateBoolean(obj: unknown, errCallback?: ValidationErrCallback): obj
 function validateNumber(obj: unknown, errCallback?: ValidationErrCallback): obj is number {
   const x = notNull(obj) && typeof obj === 'number';
   if (!x) {
-    if (isNaN(Number(obj))) {
+    if (!isNaN(Number(obj))) {
       errCallback?.(`expected obj ${obj} to be a number`);
       return false;
     } else {
