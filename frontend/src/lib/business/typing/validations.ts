@@ -189,10 +189,14 @@ function validateString(obj: unknown, errCallback?: ValidationErrCallback): obj 
 
 function validateBoolean(obj: unknown, errCallback?: ValidationErrCallback): obj is boolean {
   const x = notNull(obj) && typeof obj === 'boolean';
-  if (!x && errCallback) {
-    errCallback(`expected obj ${obj} to be a boolean`);
-  }
+  if (!x) {
+    if (typeof obj === TString && (obj === 'true' || obj === 'false')) {
+      return true;
+    }
 
+    errCallback?.(`expected obj ${obj} to be a number`);
+    return false;
+  }
   return x;
 }
 
