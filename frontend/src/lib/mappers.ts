@@ -47,7 +47,8 @@ export function GuessDtoToDomain(dto: unknown): Result<GuessDomain> {
 }
 
 export function MediaDtoToGuessDomain(media: unknown, win: boolean): Result<GuessDomain> {
-    if (!Validate(MediaDto, media)) {
+    console.log(media);
+    if (!Validate(MediaDto, media, (e) => { console.log(e); })) {
         return err("Invalid data type");
     }
 

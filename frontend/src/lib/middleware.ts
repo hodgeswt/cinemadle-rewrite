@@ -61,6 +61,7 @@ export async function getAnswer(date: string, parentSpan?: string): Promise<Resu
         try {
             const dto = JSON.parse(data.data!);
             const domain = MediaDtoToGuessDomain(dto, true);
+            console.log(domain);
             r = domain.ok ? ok(domain.data!, span) : err("Invalid data", span);
         } catch (_e) {
             r = err("Invalid data", span);

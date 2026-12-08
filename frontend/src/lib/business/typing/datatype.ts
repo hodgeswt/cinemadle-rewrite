@@ -5,8 +5,11 @@
 (Symbol as any).metadata ??= Symbol.for('Symbol.metadata');
 
 export type TString = 'string';
+export const TString = 'string' as const;
 export type TNumber = 'number';
+export const TNumber = 'number' as const;
 export type TBoolean = 'boolean';
+export const TBoolean = 'boolean' as const;
 export type TPrimitive = TString | TNumber | TBoolean;
 
 // deno-lint-ignore no-explicit-any

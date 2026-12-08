@@ -2,7 +2,7 @@ import { getFieldMetadata, type Ctor } from './datatype.ts';
 import { type ValidationErr, Validate } from "./validations.ts";
 import { ok, err, type Result } from '$lib/result.ts';
 import { withSpanSync } from '$lib/trace/trace.ts';
-
+import { TNumber, TBoolean, TString } from '$lib/business/typing/datatype.ts';
 
 // deno-lint-ignore no-explicit-any
 export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string): Result<InstanceType<T>> {
@@ -36,7 +36,15 @@ export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string)
         // only a bare complex type needs to be activated recursively.
         if (typeof v.dataType === 'string' || v.isMap || v.isList) {
           o[k] = obj;
-          r = ok(o as InstanceType<T>);
+          if (v.dataType === TNumber) {
+            r = ok(Number(obj) as InstanceType<T>);
+          } else if (v.dataType === TBoolean) {
+            r = ok(Boolean(obj) as InstanceType<T>);
+          } else if (v.dataType === TString) {
+            r = ok(String(obj) as InstanceType<T>);
+          } else {
+            r = ok(o as InstanceType<T>);
+          }
           return;
         }
 
