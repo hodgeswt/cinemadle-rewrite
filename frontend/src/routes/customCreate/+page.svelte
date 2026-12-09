@@ -57,7 +57,7 @@
 			await new Promise((resolve) => setTimeout(resolve, 1000));
 		}
 
-		possibleMovies = guessService().possibleGuesses();
+		possibleMovies = guessService().possibleGuesses().self;
 		const titles = Object.keys(possibleMovies).sort((a, b) => a.localeCompare(b));
 		filteredMovies = titles.slice(0, suggestionsLimit);
 		loading = false;

@@ -5,7 +5,7 @@
     import * as AlertDialog from "$lib/components/ui/alert-dialog";
     import { writable } from "svelte/store";
     import type { Result } from "$lib/result";
-    import { type SignUpErrorDto } from "$lib/dto";
+    import { type SignUpErrorDto } from "$lib/datamodel/dto";
     import { goto } from "$app/navigation";
     import { userStore } from "$lib/stores";
     import Header from "$lib/ui/Header.svelte";
