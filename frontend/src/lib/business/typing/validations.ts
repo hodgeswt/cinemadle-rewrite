@@ -194,7 +194,7 @@ function validateBoolean(obj: unknown, errCallback?: ValidationErrCallback): obj
       return true;
     }
 
-    errCallback?.(`expected obj ${obj} to be a number`);
+    errCallback?.(`expected obj ${obj} to be a boolean`);
     return false;
   }
   return x;
@@ -203,7 +203,7 @@ function validateBoolean(obj: unknown, errCallback?: ValidationErrCallback): obj
 function validateNumber(obj: unknown, errCallback?: ValidationErrCallback): obj is number {
   const x = notNull(obj) && typeof obj === 'number';
   if (!x) {
-    if (typeof obj === TString && /^-?d+(\.\d+)?$/.test(obj as string)) {
+    if (typeof obj === TString && /^-?\d+(\.\d+)?$/.test(obj as string)) {
       return true;
     }
 

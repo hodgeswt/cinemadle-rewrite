@@ -33,30 +33,30 @@ export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string)
 
         // Primitives and containers (map/list) were already validated above;
         // only a bare complex type needs to be activated recursively.
-        if (typeof v.dataType === 'string' || v.isMap || v.isList) {
+        if (v.isMap || v.isList) {
           o[k] = obj;
+          r = ok(o as InstanceType<T>);
+          return;
+        }
 
-          if (v.dataType === TNumber) {
-            o[k] = Number(obj) as InstanceType<T>;
-          } else if (v.dataType === TBoolean) {
-            o[k] = Boolean(obj) as InstanceType<T>;
-          } else if (v.dataType === TString) {
-            o[k] = String(obj) as InstanceType<T>;
+        if (v.dataType === TNumber) {
+          o[k] = Number(obj) as InstanceType<T>;
+        } else if (v.dataType === TBoolean) {
+          o[k] = Boolean(obj) as InstanceType<T>;
+        } else if (v.dataType === TString) {
+          o[k] = String(obj) as InstanceType<T>;
+        } else {
+          const x = activate(v.dataType, obj, span.spanId)
+
+          if (!x.ok) {
+            r = err('unable to activate instance', span);
+          } else {
+            o[k] = x.data
           }
 
-          r = ok(o as InstanceType<T>);
-          return;
         }
 
-        const x = activate(v.dataType, obj, span.spanId)
-
-        if (x.ok) {
-          o[k] = x.data
-          r = ok(o as InstanceType<T>);
-          return;
-        }
-
-        r = err('unable to activate instance', span);
+        r = ok(o as InstanceType<T>);
         return;
       } else {
         span.setAttribute("selfProp.exists", false);

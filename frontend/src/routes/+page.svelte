@@ -47,7 +47,6 @@
 
     {#if !serverDown}
         <Header showDate={true} lose={game.lose} />
-        { $userStore.loggedIn }
         <Game {gameId} guessService={guessService()} isCustomGame={false} />
     {/if}
 </PageWrapper>
