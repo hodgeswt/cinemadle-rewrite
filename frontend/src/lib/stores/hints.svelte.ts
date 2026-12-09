@@ -1,7 +1,9 @@
 import { writable, get } from 'svelte/store';
-import type { HintsResponseDto } from '$lib/dto';
-import { getHints, getHintsAnon, getHintsCustomGame } from '$lib/middleware';
-import Logger from '$lib/logger';
+import { type HintsResponseDto, Hints } from '$lib/datamodel/dto.ts';
+import { getHints, getHintsCustomGame } from '$lib/middleware.ts';
+import Logger from '$lib/logger.ts';
+import { Api } from '$lib/api/api.ts';
+
 
 export type HintsStore = {
     hints: HintsResponseDto | null;
@@ -58,13 +60,13 @@ function createHintsStore() {
     return {
         subscribe,
         
-        async fetchHints(userToken: string, customGameId?: string): Promise<void> {
+        async fetchHints(userToken: string, customGameId?: string, parentSpan?: string): Promise<void> {
             update(s => ({ ...s, loading: true, error: null }));
             
             try {
                 const result = customGameId 
-                    ? await getHintsCustomGame(customGameId, userToken)
-                    : await getHints(userToken);
+                    ? await getHintsCustomGame(customGameId, userToken, parentSpan)
+                    : await getHints(userToken, parentSpan);
                 
                 if (result.ok && result.data) {
                     const hints = result.data;
@@ -82,11 +84,11 @@ function createHintsStore() {
             }
         },
         
-        async fetchHintsAnon(anonUserId: string): Promise<void> {
+        async fetchHintsAnon(anonUserId: string, parentSpan?: string): Promise<void> {
             update(s => ({ ...s, loading: true, error: null }));
             
             try {
-                const result = await getHintsAnon(anonUserId);
+                const result = await Api.getHintsAnon(anonUserId, parentSpan);
                 
                 if (result.ok && result.data) {
                     const hints = result.data;
@@ -114,9 +116,17 @@ function createHintsStore() {
             set({ hints: null, loading: false, error: null });
         },
 
-        getHintsForField(fieldKey: string): HintsResponseDto[string] | null {
+        getHintsForField(fieldKey: string): Hints | null {
             const state = get({ subscribe });
-            return state.hints?.[fieldKey] ?? null;
+            switch(fieldKey) {
+                case 'boxOffice': return state.hints?.boxOffice ?? null;
+                case 'cast': return state.hints?.cast ?? null;
+                case 'creatives': return state.hints?.creatives ?? null;
+                case 'rating': return state.hints?.rating ?? null;
+                case 'year': return state.hints?.year ?? null;
+                case 'genre': return state.hints?.genre ?? null;
+                default: return null;
+            }
         }
     };
 }

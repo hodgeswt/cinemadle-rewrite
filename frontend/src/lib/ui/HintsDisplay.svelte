@@ -1,6 +1,6 @@
 <script lang="ts">
     import { getGameState } from "$lib/business/game/Game.state.svelte";
-    import type { Hints } from "$lib/dto";
+    import type { Hints } from "$lib/datamodel/dto.ts";
     import { hintsStore } from "$lib/stores";
     import { isDarkMode } from "$lib/stores/theme";
 
@@ -84,7 +84,16 @@
     }
 
     function getHintsForKey(key: string): Hints | null | undefined {
-        return $hintsStore.hints?.[key];
+        switch (key) {
+            case 'boxOffice': return $hintsStore.hints?.boxOffice;
+            case 'cast': return $hintsStore.hints?.cast;
+            case 'creatives': return $hintsStore.hints?.creatives;
+            case 'genre': return $hintsStore.hints?.genre;
+            case 'rating': return $hintsStore.hints?.rating;
+            case 'year': return $hintsStore.hints?.year;
+        }
+        
+        return null;
     }
 </script>
 

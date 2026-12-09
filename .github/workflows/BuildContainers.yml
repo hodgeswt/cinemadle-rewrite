@@ -129,15 +129,15 @@ jobs:
         shell: pwsh
         env:
           VITE_API_ENDPOINT: ${{ secrets.VITE_API_ENDPOINT }}
-          VITE_STRIPE_FRONTEND_KEY: ${{ secrets.VITE_STRIPE_FRONTEND_KEY }}
-          VITE_PRODUCT_IDS: ${{ secrets.VITE_PRODUCT_IDS }}
+          VITE_APPLICATION_NAME: 'cinemadle-frontend'
+          VITE_APPLICATION_VERSION: ${{ env.BUILD_TAG }}
           CINEMADLE_ADMIN_EMAIL: ${{ secrets.CINEMADLE_ADMIN_EMAIL }}
           CinemadleTestMode: 'false'
         run: |
           $buildArgs = @{
             VITE_API_ENDPOINT      = $env:VITE_API_ENDPOINT
-            VITE_STRIPE_FRONTEND_KEY = $env:VITE_STRIPE_FRONTEND_KEY
-            VITE_PRODUCT_IDS       = $env:VITE_PRODUCT_IDS
+            VITE_APPLICATION_NAME = $env:VITE_APPLICATION_NAME
+            VITE_APPLICATION_VERSION = $env:VITE_APPLICATION_VERSION
             CINEMADLE_ADMIN_EMAIL  = $env:CINEMADLE_ADMIN_EMAIL
             CinemadleTestMode    = $env:CinemadleTestMode
           }

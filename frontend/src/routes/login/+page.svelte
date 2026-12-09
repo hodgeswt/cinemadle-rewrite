@@ -6,7 +6,7 @@
     import { writable } from "svelte/store";
     import { userStore } from "$lib/stores";
     import type { Result } from "$lib/result";
-    import { type LoginDto } from "$lib/dto";
+    import { type LoginDto } from "$lib/datamodel/dto";
     import { goto } from "$app/navigation";
     import Header from "$lib/ui/Header.svelte";
     import PageWrapper from "$lib/ui/PageWrapper.svelte";

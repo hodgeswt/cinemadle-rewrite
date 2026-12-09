@@ -1,9 +1,10 @@
-import type { GuessDomain, PossibleMediaDomain } from "$lib/domain";
-import type { GameSummaryDto, GuessDto, ImageDto } from "$lib/dto";
-import Logger from "$lib/logger";
-import { getPossibleMovies } from "$lib/middleware";
-import { type Result } from "$lib/result";
-import type { IGuessService } from "./IGuessService";
+import type { GuessDomain, PossibleMediaDomain } from "$lib/domain.ts";
+import type { GameSummaryDto, ImageDto } from "$lib/datamodel/dto.ts";
+import Logger from "$lib/logger.ts";
+import { type Result } from "$lib/result.ts";
+import type { IGuessService } from "./IGuessService.ts";
+import { Api } from "$lib/api/api.ts";
+import { withSpan } from '$lib/trace/trace.ts';
 
 export abstract class GuessServiceShared implements IGuessService {
     static guessError = "error making that guess! try another option.";
@@ -16,7 +17,7 @@ export abstract class GuessServiceShared implements IGuessService {
     protected _guesses: string[] = [];
 
     protected _possibleGuessTitles: string[] = [];
-    protected _possibleGuesses: PossibleMediaDomain = {};
+    protected _possibleGuesses: PossibleMediaDomain = { self: {} as Record<string, number> };
 
     constructor() {
         this._initialized = false;
@@ -39,30 +40,33 @@ export abstract class GuessServiceShared implements IGuessService {
         return this._initialized;
     }
 
-    async initialize(): Promise<boolean> {
-        if (this._initialized) {
-            return true;
-        }
-        
-        Logger.log("GuessServiceShared.initialize()");
-        const result = await getPossibleMovies();
+    async initialize(parentSpan?: string): Promise<boolean> {
+        await withSpan('GuessServiceShared.initialize', async (span) => {
+            if (this._initialized) {
+                span?.setAttribute('earlyReturn', true);
+                return;
+            }
 
-        if (result.ok) {
-            Logger.log("GuessServiceShared.initialize(): initialized");
+            span?.setAttribute('earlyReturn', false);
 
-            this._possibleGuesses = result.data!;
-            this._possibleGuessTitles = Object.keys(result.data!);
+            const result = await Api.getPossibleMovies(span?.spanId);
 
-            this._initialized = true;
-        }
+            if (result.ok) {
+                this._possibleGuesses = result.data!;
+                this._possibleGuessTitles = Object.keys(result.data!.self);
+                this._initialized = true;
+            }
+
+            span?.setAttribute('initialized', this._initialized);
+        }, parentSpan);
 
         return this._initialized;
     }
 
     protected getTitle(guess: string): string {
         Logger.log("GuessServiceShared.getTitle({0})", guess);
-        return Object.keys(this._possibleGuesses).find(
-            (x) => this._possibleGuesses[x].toString() === guess,
+        return Object.keys(this._possibleGuesses.self).find(
+            (x) => this._possibleGuesses.self[x]?.toString() === guess,
         ) ?? "unknown";
     }
 

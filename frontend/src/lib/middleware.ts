@@ -1,368 +1,411 @@
-import { ok, err } from "$lib/result";
-import type { Result } from "$lib/result";
-import type { GuessDomain, PossibleMediaDomain, CustomGameCreateDomain, CustomGameDomain } from "./domain";
-import { isLoginDto, isGameSummaryDto, isImageDto, isHintsResponseDto, type GameSummaryDto, type ImageDto, type HintsResponseDto, isGuessDto, type GuessDto } from "./dto";
-import Logger from "./logger";
-import { MediaDtoToGuessDomain, PossibleMediaDtoToDomain, CustomGameCreateDomainToDto, CustomGameDtoToDomain } from "./mappers";
-import { isoDateNoTime } from "./util";
+import { ok, err } from "$lib/result.ts";
+import type { Result } from "$lib/result.ts";
+import { type GuessDomain, type CustomGameCreateDomain, type CustomGameDomain } from "./domain.ts";
+import Logger from "./logger.ts";
+import { MediaDtoToGuessDomain, CustomGameCreateDomainToDto, CustomGameDtoToDomain } from "./mappers.ts";
+import { isoDateNoTime } from "./util.ts";
 
-import { userStore } from "$lib/stores";
+import { userStore } from "$lib/stores/index.ts";
+import { GameSummaryDto, GuessDto, HintsResponseDto, ImageDto, LoginDto } from "./datamodel/dto.ts";
+import { Validate } from "./business/typing/validations.ts";
+import { type Span, withSpan } from '$lib/trace/trace.ts';
 
 export const PING_LIMIT = 3;
 
-export async function ping(): Promise<boolean> {
-    const data = await get("healthz", null, null, undefined, true);
+export async function ping(parentSpan?: string): Promise<boolean> {
+    let r = false;
 
-    return data.ok
+    await withSpan('middleware.ping', async (span) => {
+        const data = await get("healthz", null, null, undefined, true, span.spanId);
+        r = data.ok;
+    }, parentSpan);
+
+    return r;
 }
 
-export async function healthcheck(): Promise<boolean> {
-    let alive = await ping();
-    let healthPing = 0;
-    while (!alive) {
-        if (healthPing === PING_LIMIT) {
-            console.error('failed');
-            return false;
-        }
-        alive = await ping();
-        healthPing += 1;
-        await new Promise((x) => setTimeout(x, 300));
-    }
+export async function healthcheck(parentSpan?: string): Promise<boolean> {
+    let r = false;
 
-    return true;
-}
-
-export async function getAnswer(date: string): Promise<Result<GuessDomain>> {
-    const data = await get(`target`, { date: date });
-
-    if (data.ok) {
-        const raw = data.data!
-        try {
-            let dto = JSON.parse(raw)
-            console.log(dto);
-            let domain = MediaDtoToGuessDomain(dto, true)
-            if (domain.ok) {
-                return ok(domain.data!)
-            } else {
-                console.log('failed parse')
-                return err("Invalid data")
+    await withSpan('middleware.healthcheck', async (span) => {
+        let alive = await ping(span.spanId);
+        let healthPing = 0;
+        while (!alive) {
+            if (healthPing === PING_LIMIT) {
+                console.error('failed');
+                return;
             }
+            alive = await ping(span.spanId);
+            healthPing += 1;
+            await new Promise((x) => setTimeout(x, 300));
+        }
+
+        r = true;
+    }, parentSpan);
+
+    return r;
+}
+
+export async function getAnswer(date: string, parentSpan?: string): Promise<Result<GuessDomain>> {
+    let r = err<GuessDomain>('<ERR>');
+
+    await withSpan('middleware.getAnswer', async (span) => {
+        span.addEvent('functionCalled', { 'name': 'getAnswer', 'date': date });
+
+        const data = await get(`target`, { date: date }, undefined, undefined, undefined, span.spanId);
+
+        if (!data.ok) {
+            r = err(data.error!, span);
+            return;
+        }
+
+        try {
+            const dto = JSON.parse(data.data!);
+            const domain = MediaDtoToGuessDomain(dto, true);
+            console.log(domain);
+            r = domain.ok ? ok(domain.data!, span) : err("Invalid data", span);
         } catch (_e) {
-            return err("Invalid data")
+            r = err("Invalid data", span);
         }
-    } else {
-        return err(data.error!)
-    }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getPossibleMovies(): Promise<Result<PossibleMediaDomain>> {
-    const data = await get("movielist", null)
+export async function validateAndRefreshToken(userToken: string, refreshToken: string, parentSpan?: string): Promise<Result<string>> {
+    let r = err<string>('<ERR>');
 
-    if (data.ok) {
-        const raw = data.data!
-        try {
-            let dto = JSON.parse(raw)
-            let domain = PossibleMediaDtoToDomain(dto)
+    await withSpan('middleware.validateAndRefreshToken', async (span) => {
+        span.setAttribute('token.validate.attempted', true);
 
-            if (domain.ok) {
-                return ok(domain.data!)
-            } else {
-                return err("Invalid data")
+        const data = await get("validate", null, { "Authorization": userToken }, undefined, undefined, span.spanId);
+
+        if (data.ok && data.data! === "true") {
+            span.setAttribute('token.validate.succeeded', true);
+            userStore.refresh(userToken, refreshToken);
+            r = ok("", span);
+            return;
+        }
+
+        span.setAttribute('token.validate.succeeded', false);
+        span.setAttribute('token.refresh.attempted', true);
+
+        const refresh = await post("refresh", true, { refreshToken: refreshToken }, undefined, undefined, span.spanId);
+
+        if (refresh.ok) {
+            span.setAttribute('token.refresh.succeeded', true);
+            const j = JSON.parse(refresh.data!)
+            if (Validate(LoginDto, j, undefined, span)) {
+                userStore.refresh(j.accessToken, j.refreshToken);
+                r = ok(refresh.data!, span);
+                return;
             }
+        }
+
+        span.setAttribute('token.refresh.succeeded', false);
+
+        span.setAttribute('context.user.logout.performed', true);
+        span.setAttribute('context.user.logout.automatic', true);
+
+        userStore.setLoggedOut();
+        r = err("unable to login or refresh", span);
+    }, parentSpan);
+
+    return r;
+}
+
+function parseGuessDto(data: string | null, span?: Span): Result<GuessDto[]> {
+    const parsed = JSON.parse(data!);
+    if (!Array.isArray(parsed) || !parsed.every(x => Validate(GuessDto, x, undefined, span))) {
+        return err("Invalid custom game guesses data", span);
+    }
+
+    return ok(parsed as GuessDto[], span);
+}
+
+export async function loadPreviousGuesses(userToken: string, parentSpan?: string): Promise<Result<GuessDto[]>> {
+    let r = err<GuessDto[]>('<ERR>');
+
+    await withSpan('middleware.loadPreviousGuesses', async (span) => {
+        const data = await get("guesses", { date: isoDateNoTime() }, { "Authorization": userToken }, undefined, undefined, span.spanId);
+
+        if (!data.ok) {
+            r = err(data.error!, span);
+            return;
+        }
+
+        r = parseGuessDto(data.data, span);
+    }, parentSpan);
+
+    return r;
+}
+
+export async function loadAnonPreviousGuesses(anonUserId: string, parentSpan?: string): Promise<Result<GuessDto[]>> {
+    let r = err<GuessDto[]>('<ERR>');
+
+    await withSpan('middleware.loadAnonPreviousGuesses', async (span) => {
+        const data = await get('/guesses/anon', { date: isoDateNoTime(), userId: anonUserId }, undefined, undefined, undefined, span.spanId);
+
+        if (!data.ok) {
+            r = err(data.error!, span);
+            return;
+        }
+
+        r = parseGuessDto(data.data, span);
+    }, parentSpan);
+
+    return r;
+}
+
+export async function loadCustomGamePreviousGuesses(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<GuessDto[]>> {
+    let r = err<GuessDto[]>('<ERR>');
+
+    await withSpan('middleware.loadCustomGamePreviousGuesses', async (span) => {
+        const data = await get(`api/custom/${customGameId}/guesses`, null, { "Authorization": userToken }, undefined, true, span.spanId);
+
+        if (!data.ok) {
+            r = err(data.error!, span);
+            return;
+        }
+
+        try {
+            r = parseGuessDto(data.data, span);
         } catch (e) {
-            return err("Invalid data")
+            Logger.log("loadCustomGamePreviousGuesses: failed to parse response {0}", JSON.stringify(e));
+            r = err("Invalid custom game guesses data", span);
         }
-    } else {
-        return err(data.error!)
-    }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function validateAndRefreshToken(userToken: string, refreshToken: string): Promise<Result<string>> {
-    const data = await get("validate", null, { "Authorization": userToken });
+export async function createCustomGame(movieId: number, userToken: string, parentSpan?: string): Promise<Result<CustomGameDomain>> {
+    let r = err<CustomGameDomain>('<ERR>');
 
-    if (data.ok && data.data! === "true") {
-        userStore.refresh(userToken, refreshToken);
-        return ok("");
-    }
+    await withSpan('middleware.createCustomGame', async (span) => {
+        Logger.log("middleware.createCustomGame: movieId {0}", movieId);
 
-    const refresh = await post("refresh", true, { refreshToken: refreshToken });
+        const customGameCreate: CustomGameCreateDomain = { id: movieId };
+        const dtoResult = CustomGameCreateDomainToDto(customGameCreate);
 
-    if (refresh.ok) {
-        const j = JSON.parse(refresh.data!)
-        if (isLoginDto(j)) {
-            userStore.refresh(j.accessToken, j.refreshToken);
-            return ok(refresh.data!);
-        }
-    }
-
-    userStore.setLoggedOut();
-    return err("unable to login or refresh");
-}
-
-export async function loadPreviousGuesses(userToken: string): Promise<Result<GuessDto[]>> {
-    const data = await get("guesses", { date: isoDateNoTime() }, { "Authorization": userToken })
-
-    if (!data.ok) {
-        return err(data.error!)
-    }
-
-    const parsed = JSON.parse(data.data!);
-    if (!Array.isArray(parsed) || !parsed.every(isGuessDto)) {
-        return err("Invalid custom game guesses data");
-    }
-
-    return ok(parsed as GuessDto[]);
-}
-
-export async function loadAnonPreviousGuesses(anonUserId: string): Promise<Result<GuessDto[]>> {
-    const data = await get('/guesses/anon', {date: isoDateNoTime(), userId: anonUserId })
-
-    if (!data.ok) {
-        return err(data.error!)
-    }
-
-    const parsed = JSON.parse(data.data!);
-    if (!Array.isArray(parsed) || !parsed.every(isGuessDto)) {
-        return err("Invalid custom game guesses data");
-    }
-
-    return ok(parsed as GuessDto[]);
-}
-
-export async function loadCustomGamePreviousGuesses(customGameId: string, userToken: string): Promise<Result<GuessDto[]>> {
-    const data = await get(`api/custom/${customGameId}/guesses`, null, { "Authorization": userToken }, undefined, true);
-
-    if (!data.ok) {
-        return err(data.error!);
-    }
-
-    try {
-        const parsed = JSON.parse(data.data!);
-        if (!Array.isArray(parsed) || !parsed.every(isGuessDto)) {
-            return err("Invalid custom game guesses data");
+        if (!dtoResult.ok) {
+            Logger.log("middleware.createCustomGame: failed to convert domain to DTO");
+            r = err("Invalid custom game data", span);
+            return;
         }
 
-        return ok(parsed as GuessDto[]);
-    } catch (e) {
-        Logger.log("loadCustomGamePreviousGuesses: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game guesses data");
-    }
-}
+        const result = await post(
+            "api/custom/create",
+            true,
+            JSON.stringify(dtoResult.data),
+            {
+                "Authorization": userToken,
+                "Content-Type": "application/json"
+            },
+            undefined,
+            span.spanId,
+        );
 
-export async function createCustomGame(movieId: number, userToken: string): Promise<Result<CustomGameDomain>> {
-    Logger.log("middleware.createCustomGame: movieId {0}", movieId);
-
-    const customGameCreate: CustomGameCreateDomain = { id: movieId };
-    const dtoResult = CustomGameCreateDomainToDto(customGameCreate);
-
-    if (!dtoResult.ok) {
-        Logger.log("middleware.createCustomGame: failed to convert domain to DTO");
-        return err("Invalid custom game data");
-    }
-
-    const result = await post(
-        "api/custom/create",
-        true,
-        JSON.stringify(dtoResult.data),
-        {
-            "Authorization": userToken,
-            "Content-Type": "application/json"
-        },
-    );
-
-    if (!result.ok) {
-        Logger.log("middleware.createCustomGame: got bad response from server: {0}", result.error);
-        return err(result.error!);
-    }
-
-    try {
-        const parsed = JSON.parse(result.data!);
-        const domainResult = CustomGameDtoToDomain(parsed);
-
-        if (!domainResult.ok) {
-            Logger.log("middleware.createCustomGame: failed to map dto to domain");
-            return err("Invalid custom game data");
+        if (!result.ok) {
+            Logger.log("middleware.createCustomGame: got bad response from server: {0}", result.error);
+            r = err(result.error!, span);
+            return;
         }
 
-        const domain = domainResult.data!;
-        Logger.log("middleware.createCustomGame: successfully created custom game {0}", domain.id);
-        return ok(domain);
-    } catch (e) {
-        Logger.log("middleware.createCustomGame: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            const domainResult = CustomGameDtoToDomain(parsed);
+
+            if (!domainResult.ok) {
+                Logger.log("middleware.createCustomGame: failed to map dto to domain");
+                r = err("Invalid custom game data", span);
+                return;
+            }
+
+            const domain = domainResult.data!;
+            Logger.log("middleware.createCustomGame: successfully created custom game {0}", domain.id);
+            r = ok(domain, span);
+        } catch (e) {
+            Logger.log("middleware.createCustomGame: failed to parse response {0}", JSON.stringify(e));
+            r = err("Invalid custom game data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getCustomGame(customGameId: string, userToken: string): Promise<Result<CustomGameDomain>> {
-    Logger.log("middleware.getCustomGame: customGameId {0}", customGameId);
+export async function getCustomGame(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<CustomGameDomain>> {
+    let r = err<CustomGameDomain>('<ERR>');
 
-    const result = await get(`api/custom/${customGameId}`, null, { "Authorization": userToken }, undefined, true);
+    await withSpan('middleware.getCustomGame', async (span) => {
+        span.addEvent('functionCalled', { 'name': 'getCustomGame' });
+        span.setAttribute('context.gameId', customGameId);
+        span.setAttribute('context.isCustomGame', true);
 
-    if (!result.ok) {
-        Logger.log("middleware.getCustomGame: request failed {0}", result.error);
-        return err(result.error!);
-    }
+        const result = await get(`api/custom/${customGameId}`, null, { "Authorization": userToken }, undefined, true, span.spanId);
 
-    try {
-        const parsed = JSON.parse(result.data!);
-        const domainResult = CustomGameDtoToDomain(parsed);
-
-        if (!domainResult.ok) {
-            Logger.log("middleware.getCustomGame: invalid payload");
-            return err("Invalid custom game data");
+        if (!result.ok) {
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(domainResult.data!);
-    } catch (e) {
-        Logger.log("middleware.getCustomGame: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            const domainResult = CustomGameDtoToDomain(parsed);
+
+            r = domainResult.ok ? ok(domainResult.data!, span) : err("Invalid custom game data", span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e });
+            r = err("Invalid custom game data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getCustomGameSummary(customGameId: string, userToken: string): Promise<Result<GameSummaryDto>> {
-    Logger.log("middleware.getCustomGameSummary: customGameId {0}", customGameId);
+export async function getCustomGameSummary(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<GameSummaryDto>> {
+    let r = err<GameSummaryDto>('<ERR>');
 
-    const result = await get(`api/custom/${customGameId}/gameSummary`, null, { "Authorization": userToken }, undefined, true);
+    await withSpan('middleware.getCustomGameSummary', async (span) => {
+        span.addEvent('functionCalled', { 'name': 'getCustomGameSummary', 'customGameId': customGameId });
 
-    if (!result.ok) {
-        Logger.log("middleware.getCustomGameSummary: request failed {0}", result.error);
-        return err(result.error!);
-    }
+        const result = await get(`api/custom/${customGameId}/gameSummary`, null, { "Authorization": userToken }, undefined, true, span.spanId);
 
-    try {
-        const parsed = JSON.parse(result.data!);
-        if (!isGameSummaryDto(parsed)) {
-            Logger.log("middleware.getCustomGameSummary: invalid payload {0}", parsed);
-            return err("Invalid custom game summary data");
+        if (!result.ok) {
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(parsed as GameSummaryDto);
-    } catch (e) {
-        Logger.log("middleware.getCustomGameSummary: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game summary data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            if (!Validate(GameSummaryDto, parsed, undefined, span)) {
+                r = err("Invalid custom game summary data", span);
+                return;
+            }
+
+            r = ok(parsed as GameSummaryDto, span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e });
+            r = err("Invalid custom game summary data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getCustomGameAnswer(customGameId: string, userToken: string): Promise<Result<GuessDomain>> {
-    Logger.log("middleware.getCustomGameAnswer: customGameId {0}", customGameId);
+export async function getCustomGameAnswer(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<GuessDomain>> {
+    let r = err<GuessDomain>('<ERR>');
 
-    const result = await get(`api/custom/${customGameId}/target`, null, { "Authorization": userToken }, undefined, true);
+    await withSpan('middleware.getCustomGameAnswer', async (span) => {
+        span.addEvent("functionCalled", { "name": "getCustomGameAnswer", 'customGameId': customGameId });
 
-    if (!result.ok) {
-        Logger.log("middleware.getCustomGameAnswer: request failed {0}", result.error);
-        return err(result.error!);
-    }
+        const result = await get(`api/custom/${customGameId}/target`, null, { "Authorization": userToken }, undefined, true, span.spanId);
 
-    try {
-        const parsed = JSON.parse(result.data!);
-        const domain = MediaDtoToGuessDomain(parsed, true);
-
-        if (!domain.ok) {
-            Logger.log("middleware.getCustomGameAnswer: failed to convert media dto to domain");
-            return err("Invalid custom game answer data");
+        if (!result.ok) {
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(domain.data!);
-    } catch (e) {
-        Logger.log("middleware.getCustomGameAnswer: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game answer data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            const domain = MediaDtoToGuessDomain(parsed, true);
+
+            r = domain.ok ? ok(domain.data!, span) : err("Invalid custom game answer data", span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e });
+            r = err("Invalid custom game answer data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getCustomGameVisualClue(customGameId: string, userToken: string): Promise<Result<ImageDto>> {
-    Logger.log("middleware.getCustomGameVisualClue: customGameId {0}", customGameId);
+export async function getCustomGameVisualClue(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<ImageDto>> {
+    let r = err<ImageDto>('<ERR>');
 
-    const result = await get(`api/custom/${customGameId}/target/image`, null, { "Authorization": userToken }, undefined, true);
+    await withSpan('middleware.getCustomGameVisualClue', async (span) => {
+        span.addEvent("functionCalled", { "name": "getCustomGameVisualClue", 'customGameId': customGameId });
 
-    if (!result.ok) {
-        Logger.log("middleware.getCustomGameVisualClue: request failed {0}", result.error);
-        return err(result.error!);
-    }
+        const result = await get(`api/custom/${customGameId}/target/image`, null, { "Authorization": userToken }, undefined, true, span.spanId);
 
-    try {
-        const parsed = JSON.parse(result.data!);
-        if (!isImageDto(parsed)) {
-            Logger.log("middleware.getCustomGameVisualClue: invalid payload {0}", parsed);
-            return err("Invalid custom game visual clue data");
+        if (!result.ok) {
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(parsed as ImageDto);
-    } catch (e) {
-        Logger.log("middleware.getCustomGameVisualClue: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid custom game visual clue data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            if (!Validate(ImageDto, parsed, undefined, span)) {
+                r = err("Invalid custom game visual clue data", span);
+                return;
+            }
+
+            r = ok(parsed as ImageDto, span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e })
+            r = err("Invalid custom game visual clue data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getHints(userToken: string): Promise<Result<HintsResponseDto>> {
-    Logger.log("middleware.getHints");
+export async function getHints(userToken: string, parentSpan?: string): Promise<Result<HintsResponseDto>> {
+    let r = err<HintsResponseDto>('<ERR>');
 
-    const result = await get("hints", { date: isoDateNoTime() }, { "Authorization": userToken });
+    await withSpan('middleware.getHints', async (span) => {
+        const result = await get("hints", { date: isoDateNoTime() }, { "Authorization": userToken }, undefined, undefined, span.spanId);
 
-    if (!result.ok) {
-        Logger.log("middleware.getHints: request failed {0}", result.error);
-        return err(result.error!);
-    }
-
-    try {
-        const parsed = JSON.parse(result.data!);
-        if (!isHintsResponseDto(parsed)) {
-            Logger.log("middleware.getHints: invalid payload {0}", parsed);
-            return err("Invalid hints data");
+        if (!result.ok) {
+            Logger.log("middleware.getHints: request failed {0}", result.error);
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(parsed);
-    } catch (e) {
-        Logger.log("middleware.getHints: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid hints data");
-    }
+        try {
+            const parsed = JSON.parse(result.data!);
+            if (!Validate(HintsResponseDto, parsed, undefined, span)) {
+                r = err("Invalid hints data", span);
+                return;
+            }
+
+            r = ok(parsed, span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e });
+            r = err("Invalid hints data", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
 
-export async function getHintsAnon(anonUserId: string): Promise<Result<HintsResponseDto>> {
-    Logger.log("middleware.getHintsAnon: {0}", anonUserId);
+export async function getHintsCustomGame(customGameId: string, userToken: string, parentSpan?: string): Promise<Result<HintsResponseDto>> {
+    let r = err<HintsResponseDto>('<ERR>');
 
-    const result = await get("hints/anon", { date: isoDateNoTime(), userId: anonUserId });
+    await withSpan('middleware.getHintsCustomGame', async (span) => {
+        span.addEvent("functionCalled", { "name": "getHintsCustomGame", 'customGameId': customGameId });
 
-    if (!result.ok) {
-        Logger.log("middleware.getHintsAnon: request failed {0}", result.error);
-        return err(result.error!);
-    }
+        const result = await get(`hints/custom/${customGameId}`, null, { "Authorization": userToken }, undefined, undefined, span.spanId);
 
-    try {
-        const parsed = JSON.parse(result.data!);
-        if (!isHintsResponseDto(parsed)) {
-            Logger.log("middleware.getHintsAnon: invalid payload {0}", parsed);
-            return err("Invalid hints data");
+        if (!result.ok) {
+            r = err(result.error!, span);
+            return;
         }
 
-        return ok(parsed);
-    } catch (e) {
-        Logger.log("middleware.getHintsAnon: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid hints data");
-    }
-}
+        try {
+            const parsed = JSON.parse(result.data!);
+            if (!Validate(HintsResponseDto, parsed, undefined, span)) {
+                r = err("Invalid hints data", span);
+                return;
+            }
 
-export async function getHintsCustomGame(customGameId: string, userToken: string): Promise<Result<HintsResponseDto>> {
-    Logger.log("middleware.getHintsCustomGame: {0}", customGameId);
-
-    const result = await get(`hints/custom/${customGameId}`, null, { "Authorization": userToken });
-
-    if (!result.ok) {
-        Logger.log("middleware.getHintsCustomGame: request failed {0}", result.error);
-        return err(result.error!);
-    }
-
-    try {
-        const parsed = JSON.parse(result.data!);
-        if (!isHintsResponseDto(parsed)) {
-            Logger.log("middleware.getHintsCustomGame: invalid payload {0}", parsed);
-            return err("Invalid hints data");
+            r = ok(parsed, span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e });
+            r = err("Invalid hints data", span);
         }
+    }, parentSpan);
 
-        return ok(parsed);
-    } catch (e) {
-        Logger.log("middleware.getHintsCustomGame: failed to parse response {0}", JSON.stringify(e));
-        return err("Invalid hints data");
-    }
+    return r;
 }
 
 export async function post(
@@ -371,64 +414,77 @@ export async function post(
     body?: any | null,
     headers?: { [key: string]: string } | null,
     queryParams?: { [key: string]: string } | null,
+    parentSpan?: string,
 ): Promise<Result<string>> {
-    let host = import.meta.env.VITE_API_ENDPOINT
+    const host = import.meta.env.VITE_API_ENDPOINT;
+    let r = err<string>('<UNK>');
 
-    try {
-        endpoint = endpoint.replace(/^\//, "");
-        let uri = useNoBase ? `${host}/${endpoint}` : `${host}/api/cinemadle/${endpoint}`;
+    await withSpan('middleware.post', async (span) => {
+        span.addEvent('functionCalled', { 'name': 'post', 'endpoint': endpoint, 'useNoBase': useNoBase, 'body': body, 'queryParams': queryParams });
 
-        if (queryParams !== null) {
-            let first = true;
-            for (const queryKey in queryParams) {
-                if (!queryParams.hasOwnProperty(queryKey)) {
-                    continue;
+        try {
+            endpoint = endpoint.replace(/^\//, "");
+            let uri = useNoBase ? `${host}/${endpoint}` : `${host}/api/cinemadle/${endpoint}`;
+            span.setAttribute("http.method", "POST");
+
+            if (queryParams !== null && queryParams !== undefined) {
+                let first = true;
+                for (const queryKey in queryParams) {
+                    if (!queryParams.hasOwnProperty(queryKey)) {
+                        continue;
+                    }
+
+                    if (first) {
+                        uri += "?";
+                        first = false;
+                    } else {
+                        uri += "&";
+                    }
+
+                    uri += `${queryKey}=${queryParams[queryKey]}`;
                 }
+            }
 
-                if (first) {
-                    uri += "?";
-                    first = false;
-                } else {
-                    uri += "&";
+            span.setAttribute('http.uri', uri);
+
+            const response = await fetch(uri, {
+                method: 'POST',
+                headers: { ...headers },
+                body: body,
+            });
+
+            let responseData: string;
+            let good = true;
+            if (response.ok) {
+                try {
+                    const j = await response.json();
+                    responseData = JSON.stringify(j);
+                } catch {
+                    responseData = "true"
                 }
-
-                uri += `${queryKey}=${queryParams[queryKey]}`;
+            } else {
+                responseData = JSON.stringify(await response.json());
+                Logger.log("post: error response {0}", responseData);
+                good = false;
             }
-        }
 
-        Logger.log("post: making post request to {0}", uri);
+            span.setAttribute('http.response.data', responseData.length === 0 ? "[empty]" : responseData);
 
-        const response = await fetch(uri, {
-            method: 'POST',
-            headers: { ...headers },
-            body: body,
-        });
-
-        let responseData: string;
-        let good = true;
-        if (response.ok) {
-            try {
-                let j = await response.json();
-                responseData = JSON.stringify(j);
-            } catch {
-                responseData = "true"
+            if (!good) {
+                span.setAttribute('http.response.ok', false);
+                r = err(responseData, span);
+                return;
             }
-        } else {
-            responseData = JSON.stringify(await response.json());
-            Logger.log("post: error response {0}", responseData);
-            good = false;
+
+            span.setAttribute('http.response.ok', true);
+            r = ok(responseData, span);
+        } catch (e) {
+            span.addEvent('exception', { 'message': e })
+            r = err("unknown error", span);
         }
+    }, parentSpan);
 
-        if (!good) {
-            return err(responseData);
-        }
-
-        return ok(responseData);
-    } catch (e) {
-        Logger.log("Caught error: {0}", JSON.stringify(e));
-        return err("unknown error");
-    }
-
+    return r;
 }
 
 export async function get(
@@ -437,66 +493,84 @@ export async function get(
     headers?: { [key: string]: any } | null,
     raw?: boolean,
     useNoBase?: boolean,
+    parentSpan?: string,
 ): Promise<Result<string>> {
-    let host = import.meta.env.VITE_API_ENDPOINT;
 
-    try {
-        endpoint = endpoint.replace(/^\//, "");
-        let uri = useNoBase ? `${host}/${endpoint}` : `${host}/api/cinemadle/${endpoint}`;
-        Logger.log("middleware.get: uri {0}", uri);
+    const host = import.meta.env.VITE_API_ENDPOINT;
+    let r = err<string>('<UNK>');
 
-        if (queryParams !== null) {
-            let first = true;
-            for (const queryKey in queryParams) {
-                if (!queryParams.hasOwnProperty(queryKey)) {
-                    continue;
-                }
+    await withSpan('middleware.get', async (span) => {
+        try {
+            endpoint = endpoint.replace(/^\//, "");
+            let uri = useNoBase ? `${host}/${endpoint}` : `${host}/api/cinemadle/${endpoint}`;
+            span?.setAttribute("http.method", "GET");
 
-                if (first) {
-                    uri += "?";
-                    first = false;
-                } else {
-                    uri += "&";
-                }
-
-                uri += `${queryKey}=${queryParams[queryKey]}`;
-            }
-        }
-        const response = await fetch(uri, {
-            headers: {
-                ...headers,
-            },
-        });
-        let responseData: string;
-        let good = true;
-        if (response.ok) {
-            try {
-                if (raw !== true) {
-                    Logger.log("middleware.ts: get(): loading json")
-                    if (response.status != 204) {
-                        responseData = JSON.stringify(await response.json());
-                    } else {
-                        responseData = "true";
+            if (queryParams !== null) {
+                let first = true;
+                for (const queryKey in queryParams) {
+                    if (!queryParams.hasOwnProperty(queryKey)) {
+                        continue;
                     }
-                } else {
-                    Logger.log("middleware.ts: get(): loading raw")
-                    responseData = await response.text();
+
+                    if (first) {
+                        uri += "?";
+                        first = false;
+                    } else {
+                        uri += "&";
+                    }
+
+                    uri += `${queryKey}=${queryParams[queryKey]}`;
                 }
             }
-            catch {
-                responseData = "false";
+
+            span?.setAttribute('http.uri', uri);
+            const response = await fetch(uri, {
+                headers: {
+                    ...headers,
+                },
+            });
+
+            let responseData: string;
+            let good = true;
+            if (response.ok) {
+                try {
+                    if (raw !== true) {
+                        span?.setAttribute('http.response.raw', false);
+                        if (response.status != 204) {
+                            responseData = JSON.stringify(await response.json());
+                        } else {
+                            responseData = "true";
+                        }
+                    } else {
+                        span?.setAttribute('http.response.raw', true);
+                        responseData = await response.text();
+                    }
+                }
+                catch {
+                    responseData = "false";
+                }
+            } else {
+                span?.setAttribute('http.response.statusText', response.statusText);
+                responseData = `Error: ${response.status} ${response.statusText}`;
+                good = false;
             }
-        } else {
-            responseData = `Error: ${response.status} ${response.statusText}`;
-            good = false;
-        }
 
-        if (!good) {
-            return err(responseData);
-        }
+            span?.setAttribute('http.response.data', responseData.length === 0 ? "[empty]" : responseData);
 
-        return ok(responseData);
-    } catch {
-        return err("Unknown error");
-    }
+            if (!good) {
+                span?.setAttribute('http.response.ok', false);
+                r = err(responseData, span);
+                return;
+            }
+
+            span?.setAttribute('http.response.ok', true);
+
+            r = ok(responseData, span);
+        } catch (e) {
+            span?.addEvent('exception', { 'message': e });
+            r = err("Unknown error", span);
+        }
+    }, parentSpan);
+
+    return r;
 }
