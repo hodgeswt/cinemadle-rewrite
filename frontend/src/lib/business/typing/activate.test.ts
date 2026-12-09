@@ -256,7 +256,7 @@ describe("activation", () => {
 
     it("map", () => {
       const x = { some: { 'item1': { someNumber: true } } };
-      const y = { somePrimitive: { 'item1': 9, 'item2': "10" } };
+      const y = { somePrimitive: { 'item1': 9, 'item2': "ten" } };
 
       const r1 = activate(TestMap, x);
       const r2 = activate(TestMapNoReq, y);
@@ -268,7 +268,7 @@ describe("activation", () => {
     it("map list", () => {
       const x = { some: { 'item1': [{ someNumber: true }] } };
       const y = { somePrimitive: { 'item1': [9], 'item2': [true] } };
-      const z = { someList: [{ 'item1': [{ someNumber: 9 }] }, { 'item1': [{ someNumber: "10" }] }] };
+      const z = { someList: [{ 'item1': [{ someNumber: 9 }] }, { 'item1': [{ someNumber: "ten" }] }] };
 
       const r1 = activate(TestMapList, x);
       const r2 = activate(TestMapListNoReq, y);

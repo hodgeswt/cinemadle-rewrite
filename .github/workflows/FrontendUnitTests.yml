@@ -4,12 +4,16 @@ on:
     branches:
       - 'main'
     paths:
+      - 'flake.nix'
+      - 'flake.lock'
       - 'frontend/**'
       - '.github/workflows/FrontendUnitTests.yml'
   pull_request:
     branches:
       - 'main'
     paths:
+      - 'flake.nix'
+      - 'flake.lock'
       - 'frontend/**'
       - '.github/workflows/FrontendUnitTests.yml'
   workflow_dispatch:
@@ -26,13 +30,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: 'v2.9.x'
+      - uses: cachix/install-nix-action@v32
 
       - name: Run unit tests
         working-directory: frontend
-        run: |
-          deno install
-          deno test
+        run: nix develop .#default && deno install && deno test
