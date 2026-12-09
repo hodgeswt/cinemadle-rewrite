@@ -34,4 +34,4 @@ jobs:
 
       - name: Run unit tests
         working-directory: frontend
-        run: nix develop .#default && deno install && deno test
+        run: nix develop ..#frontend --command bash -c "deno install && deno test"
