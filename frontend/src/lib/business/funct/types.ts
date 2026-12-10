@@ -1,0 +1,1 @@
+export type F<T, R> = (x: T) => R
