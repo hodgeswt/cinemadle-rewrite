@@ -1,10 +1,9 @@
 import type { GuessDomain, PossibleMediaDomain } from "$lib/domain.ts";
 import type { GameSummaryDto, ImageDto } from "$lib/datamodel/dto.ts";
-import Logger from "$lib/logger.ts";
-import { type Result } from "$lib/result.ts";
 import type { IGuessService } from "./IGuessService.ts";
 import { Api } from "$lib/api/api.ts";
 import { withSpan } from '$lib/trace/trace.ts';
+import { isOk, Result, unwrap } from "$lib/business/funct/result.ts";
 
 export abstract class GuessServiceShared implements IGuessService {
     static guessError = "error making that guess! try another option.";
@@ -31,10 +30,10 @@ export abstract class GuessServiceShared implements IGuessService {
         return this._possibleGuessTitles;
     }
 
-    abstract guess(guess: string, skipTitleMap?: boolean): Promise<Result<GuessDomain>>;
-    abstract guessCustomGame(customGameId: string, guess: string, skipTitleMap?: boolean): Promise<Result<GuessDomain>>;
-    abstract getVisualClue(customGameId?: string): Promise<Result<ImageDto>>;
-    abstract getGameSummary(customGameId?: string): Promise<Result<GameSummaryDto>>;
+    abstract guess(guess: string, skipTitleMap?: boolean): Promise<Result<GuessDomain, string>>;
+    abstract guessCustomGame(customGameId: string, guess: string, skipTitleMap?: boolean): Promise<Result<GuessDomain, string>>;
+    abstract getVisualClue(customGameId?: string): Promise<Result<ImageDto, string>>;
+    abstract getGameSummary(customGameId?: string): Promise<Result<GameSummaryDto, string>>;
 
     isInitialized(): boolean {
         return this._initialized;
@@ -51,9 +50,9 @@ export abstract class GuessServiceShared implements IGuessService {
 
             const result = await Api.getPossibleMovies(span?.spanId);
 
-            if (result.ok) {
-                this._possibleGuesses = result.data!;
-                this._possibleGuessTitles = Object.keys(result.data!.self);
+            if (isOk(result)) {
+                this._possibleGuesses = unwrap(result);
+                this._possibleGuessTitles = Object.keys(this._possibleGuesses.self);
                 this._initialized = true;
             }
 
@@ -64,11 +63,10 @@ export abstract class GuessServiceShared implements IGuessService {
     }
 
     protected getTitle(guess: string): string {
-        Logger.log("GuessServiceShared.getTitle({0})", guess);
         return Object.keys(this._possibleGuesses.self).find(
             (x) => this._possibleGuesses.self[x]?.toString() === guess,
         ) ?? "unknown";
     }
 
-    abstract getPreviousGuesses(customGameId?: string): Promise<Result<GuessDomain[]>>;
+    abstract getPreviousGuesses(customGameId?: string): Promise<Result<GuessDomain[], string>>;
 }
