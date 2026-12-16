@@ -1,5 +1,8 @@
 /// <reference path="../../vite-env.d.ts" />
 import { v7 as uuidv7, NIL as UUIDNIL } from 'uuid';
+import { F } from '$lib/business/funct/types.ts';
+import { isSome, none, Option, unwrap } from "$lib/business/funct/option.ts";
+import { err, Result } from "$lib/business/funct/result.ts";
 
 const name = import.meta.env?.VITE_APPLICATION_NAME;
 const version = import.meta.env?.VITE_APPLICATION_VERSION;
@@ -152,6 +155,46 @@ export async function withSpan(name: string, fn: (span: Span) => Promise<void>, 
   };
 
   await x();
+}
+
+export const withSpanV = (parentSpan: Option<string>) => (name: string) => async <T>(f: F<Span, Promise<Option<T>>>) => {
+  const p = isSome(parentSpan) ? unwrap(parentSpan) : undefined;
+  const span = ctxMgr.newSpan(name, p);
+  const x = async (): Promise<Option<T>> => {
+    try {
+      return await f(span);
+    } catch (e) {
+      span.addEvent('exception', { 'message': (e as Error).message });
+      console.error(e);
+      span.setStatus('ERROR');
+    } finally {
+      span.end();
+    }
+
+    return none();
+  }
+
+  return await x();
+}
+
+export const withSpanR = (parentSpan: Option<string>) => (name: string) => async <T>(f: F<Span, Promise<Result<T,string>>>) => {
+  const p = isSome(parentSpan) ? unwrap(parentSpan) : undefined;
+  const span = ctxMgr.newSpan(name, p);
+  const x = async (): Promise<Result<T, string>> => {
+    try {
+      return await f(span);
+    } catch (e) {
+      span.addEvent('exception', { 'message': (e as Error).message });
+      console.error(e);
+      span.setStatus('ERROR');
+    } finally {
+      span.end();
+    }
+
+    return err('Unable to execute');
+  }
+
+  return await x();
 }
 
 export function withSpanSync(name: string, fn: (span: Span) => void, parentSpan?: string) {

@@ -1,10 +1,10 @@
 import { MediaDto, CustomGameCreateDto, GuessDto, CustomGameDto } from "$lib/datamodel/dto.ts";
 import { type CardDomain, type GuessDomain, type CustomGameCreateDomain, type CustomGameDomain } from "$lib/domain.ts";
-import { err, ok, type Result } from "$lib/result.ts";
+import { err, ok, type Result } from "$lib/business/funct/result.ts";
 import { activate } from "./business/typing/activator.ts";
 import { Validate } from "./business/typing/validations.ts";
 
-export function GuessDtoToDomain(dto: unknown): Result<GuessDomain> {
+export function GuessDtoToDomain(dto: unknown): Result<GuessDomain, string> {
     const activated = activate(GuessDto, dto);
     if (!activated.ok) {
         return err("Invalid data type");
@@ -46,8 +46,7 @@ export function GuessDtoToDomain(dto: unknown): Result<GuessDomain> {
     return ok(out);
 }
 
-export function MediaDtoToGuessDomain(media: unknown, win: boolean): Result<GuessDomain> {
-    console.log(media);
+export function MediaDtoToGuessDomain(media: unknown, win: boolean): Result<GuessDomain, string> {
     if (!Validate(MediaDto, media, (e) => { console.log(e); })) {
         return err("Invalid data type");
     }
@@ -107,7 +106,7 @@ export function MediaDtoToGuessDomain(media: unknown, win: boolean): Result<Gues
     return ok(o);
 }
 
-export function CustomGameCreateDtoToDomain(dto: unknown): Result<CustomGameCreateDomain> {
+export function CustomGameCreateDtoToDomain(dto: unknown): Result<CustomGameCreateDomain, string> {
     if (!Validate(CustomGameCreateDto, dto)) {
         return err("Invalid data type");
     }
@@ -115,11 +114,11 @@ export function CustomGameCreateDtoToDomain(dto: unknown): Result<CustomGameCrea
     return ok({ id: dto.id });
 }
 
-export function CustomGameCreateDomainToDto(domain: CustomGameCreateDomain): Result<CustomGameCreateDto> {
+export function CustomGameCreateDomainToDto(domain: CustomGameCreateDomain): Result<CustomGameCreateDto, string> {
     return ok({ id: domain.id });
 }
 
-export function CustomGameDtoToDomain(dto: unknown): Result<CustomGameDomain> {
+export function CustomGameDtoToDomain(dto: unknown): Result<CustomGameDomain, string> {
     if (!Validate(CustomGameDto, dto)) {
         return err("Invalid data type");
     }

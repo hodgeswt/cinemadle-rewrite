@@ -24,8 +24,24 @@ export const unwrap = <T>(opt: Option<T>): T => {
   return opt.val
 }
 
-export const bind = <T, R>(f: F<T, R>) => (val: Option<T>): Option<R> => {
+export const optBind = <T, R>(f: F<T, Option<R>>) => (val: Option<T>): Option<R> => {
   if (isNone(val)) return none();
 
-  return some(B(f)(unwrap<T>)(val));
+  return B(f)(unwrap<T>)(val);
 }
+
+export const optMatch = <T, R>(f: F<T, R>) => (g: () => R) => (x: Option<T>): R => isSome(x) ? f(unwrap(x)) : g();
+
+export const optOf = <T>(x: T | undefined) => x === undefined ? none() : some(x);
+
+export type OptChain<T, U> = {
+  bind: <V>(f: F<U, Option<V>>) => OptChain<T, V>;
+  execute: F<Option<T>, Option<U>>;
+};
+
+const optChainFrom = <T, U>(execute: F<Option<T>, Option<U>>): OptChain<T, U> => ({
+  bind: f => optChainFrom(B(optBind(f))(execute)),
+  execute
+});
+
+export const optChain = <T>() => optChainFrom<T, T>(x => x)

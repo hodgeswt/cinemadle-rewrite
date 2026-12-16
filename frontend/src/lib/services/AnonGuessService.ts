@@ -1,14 +1,13 @@
 import type { GuessDomain } from "$lib/domain.ts";
-import { get, loadAnonPreviousGuesses } from "$lib/middleware.ts";
-import { err, ok, type Result } from "$lib/result.ts";
+import { get } from "$lib/middleware.ts";
+import { err, isOk, ok, unwrap, type Result } from "$lib/business/funct/result.ts";
 import { isoDateNoTime } from "$lib/util.ts";
 import type { IGuessService } from "./IGuessService.ts";
 import { GuessDtoToDomain } from "$lib/mappers.ts";
 import { GuessServiceShared } from "./GuessServiceShared.ts";
-import Logger from "$lib/logger.ts";
 import { GameSummaryDto, ImageDto } from "$lib/datamodel/dto.ts";
 import { withSpan, type Span } from '$lib/trace/trace.ts';
-import { Validate } from '$lib/business/typing/validations.ts';
+import { Api } from "$lib/api/api.ts";
 
 export class AnonGuessService extends GuessServiceShared implements IGuessService {
     private readonly anonUserIdKey = 'anonUserId';
@@ -17,74 +16,38 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
         super();
     }
 
-    public async getGameSummary(customGameId?: string, span?: Span): Promise<Result<GameSummaryDto>> {
-        if (customGameId) {
-            Logger.log("AnonGuessService.getGameSummary(): custom games unsupported for anon users");
-            return err(GuessServiceShared.unableToLoadGameSummaryError, span);
-        }
-
+    public async getGameSummary(customGameId?: string, span?: Span): Promise<Result<GameSummaryDto, string>> {
+        const gameId = customGameId ?? isoDateNoTime();
         const anonUserId = await this.getAnonUserId(span?.spanId);
 
         if (anonUserId === undefined) {
-            return err(GuessServiceShared.unableToLoadGameSummaryError, span);
+            return err(GuessServiceShared.guessError);
         }
 
-        const result = await get(
-            '/gameSummary/anon',
-            { date: isoDateNoTime(), userId: anonUserId },
-            null,
-            undefined,
-            undefined,
-            span?.spanId,
-        );
-
-        if (!result.ok) {
-            Logger.log("AnonGuessService.getGameSummary(): got bad response from server")
-            return err(GuessServiceShared.unableToLoadGameSummaryError, span);
-        }
-
-        const data = JSON.parse(result.data!);
-        if (!Validate(GameSummaryDto, data, undefined, span)) {
-            Logger.log("AnonGuessService.getGameSummary(): got invalid object {0}", data)
-            return err(GuessServiceShared.unableToLoadGameSummaryError, span);
-        }
-
-        return ok(data, span);
+        return await Api.getGameSummary({
+            isAnon: true,
+            gameId: gameId,
+            userToken: anonUserId,
+            isCustomGame: !!customGameId,
+            parentSpan: span?.spanId
+        });
     }
 
-    public async getVisualClue(customGameId?: string, span?: Span): Promise<Result<ImageDto>> {
-        if (customGameId) {
-            Logger.log("AnonGuessService.getVisualClue(): custom games unsupported for anon users");
-            return err(AnonGuessService.unableToLoadImageError, span);
-        }
-
+    public async getVisualClue(customGameId?: string, span?: Span): Promise<Result<ImageDto, string>> {
+        const gameId = customGameId ?? isoDateNoTime();
         const anonUserId = await this.getAnonUserId(span?.spanId);
 
         if (anonUserId === undefined) {
-            return err(GuessServiceShared.guessError, span);
+            return err(GuessServiceShared.guessError);
         }
 
-        const result = await get(
-            '/target/image/anon',
-            { date: isoDateNoTime(), userId: anonUserId },
-            null,
-            true,
-            undefined,
-            span?.spanId,
-        )
-
-        if (!result.ok) {
-            Logger.log("AnonGuessService.getVisualClue(): got bad response from server")
-            return err(AnonGuessService.unableToLoadImageError, span);
-        }
-
-        const data = JSON.parse(result.data!);
-
-        if (!Validate(ImageDto, data, undefined, span)) {
-            Logger.log("AnonGuessService.getVisualClue(): got invalid object {0}", data);
-            return err(AnonGuessService.unableToLoadImageError, span);
-        }
-        return ok(data as ImageDto, span);
+        return await Api.getVisualClue({
+            isAnon: true,
+            gameId: gameId,
+            userToken: anonUserId,
+            isCustomGame: !!customGameId,
+            parentSpan: span?.spanId
+        });
     }
 
     private async getAnonUserId(parentSpan?: string): Promise<string | undefined> {
@@ -101,45 +64,44 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
                 return undefined;
             }
 
-            Logger.log("AnonGuessService.getAnonUserId(): Acquired anon id: {0}", result.data!);
-
             const data = result.data!
             localStorage.setItem(this.anonUserIdKey, data);
             storedAnonUserId = data;
         }
 
-        return storedAnonUserId;
+        return storedAnonUserId!;
     }
 
-    public async getPreviousGuesses(customGameId?: string, span?: Span): Promise<Result<GuessDomain[]>> {
+    public async getPreviousGuesses(customGameId?: string, span?: Span): Promise<Result<GuessDomain[], string>> {
         if (customGameId) {
-            Logger.log("AnonGuessService.getPreviousGuesses(): custom games unsupported for anon users");
-            return err(AnonGuessService.unableToGetPreviousError, span);
+            return err(AnonGuessService.unableToGetPreviousError);
         }
-
-        Logger.log("+GuessService.getPreviousGuesses()");
 
         const anonUserId = await this.getAnonUserId(span?.spanId);
 
         if (anonUserId === undefined) {
-            Logger.log("GuessService.getPreviousGuesses(): unknown anon user id");
-            Logger.log("-GuessService.getPreviousGuesses()");
-            return err(AnonGuessService.unableToGetPreviousError, span);
+            return err(AnonGuessService.unableToGetPreviousError);
         }
 
-        const prev = await loadAnonPreviousGuesses(anonUserId, span?.spanId);
+        const r = await Api.loadPreviousGuesses({
+            userToken: anonUserId,
+            isAnon: true,
+            customGameId: customGameId,
+            parentSpan: span?.spanId
+        });
 
-        if (prev.ok) {
-            const dtos = prev.data!;
-            const domains = dtos.map(GuessDtoToDomain).filter(x => x.ok).map(x => x.data!);
-            return ok(domains, span);
+        if (!isOk(r)) {
+            return err("Unable to load previous guesses. Try again later.")
         }
 
-        return err("Unable to load previous guesses. Try again later.", span);
+        return (ok(unwrap(r)
+                    .map(GuessDtoToDomain)
+                    .filter(isOk)
+                    .map(unwrap)))
     }
 
-    public async guess(guess: string, skipTitleMap?: boolean, parentSpan?: string): Promise<Result<GuessDomain>> {
-        let r = err<GuessDomain>('unable to perform guess');
+    public async guess(guess: string, skipTitleMap?: boolean, parentSpan?: string): Promise<Result<GuessDomain, string>> {
+        let r = err<GuessDomain, string>('unable to perform guess');
 
         await withSpan('AnonGuessService.guess', async (span) => {
             if (!this.isInitialized) {
@@ -158,7 +120,7 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
             if (guess.trim() === "") {
                 span.setAttribute('guess.invalid', true);
                 span.setStatus('ERROR');
-                r = err("Invalid guess", span);
+                r = err("Invalid guess");
                 return;
             }
 
@@ -172,7 +134,7 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
 
             if (anonUserId === undefined) {
                 span.setStatus('ERROR');
-                r = err(GuessServiceShared.guessError, span);
+                r = err(GuessServiceShared.guessError);
                 return;
             }
 
@@ -191,7 +153,7 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
 
             if (this._guesses.includes(title)) {
                 span.setAttribute('guess.duplicate', true);
-                r = err(AnonGuessService.duplicateGuessError, span);
+                r = err(AnonGuessService.duplicateGuessError);
                 return;
             }
 
@@ -202,31 +164,31 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
                     const dto = JSON.parse(result.data as string);
                     const domain = GuessDtoToDomain(dto);
 
-                    if (domain.ok) {
-                        r = ok(domain.data as GuessDomain, span);
+                    if (isOk(domain)) {
+                        r = ok(unwrap(domain) as GuessDomain);
                     } else {
                         span.setStatus('ERROR');
-                        r = err(AnonGuessService.guessError, span)
+                        r = err(AnonGuessService.guessError)
                     }
 
                     return;
                 }
                 catch {
                     span.setStatus('ERROR');
-                    r = err(AnonGuessService.guessError, span);
+                    r = err(AnonGuessService.guessError);
                     return;
                 }
             }
 
             span.setStatus('ERROR');
-            r = err(AnonGuessService.guessError, span);
+            r = err(AnonGuessService.guessError);
         }, parentSpan);
 
         return r;
     }
 
     // deno-lint-ignore require-await
-    public async guessCustomGame(_customGameId: string, _guess: string, _skipTitleMap?: boolean, _parentSpan?: string): Promise<Result<GuessDomain>> {
+    public async guessCustomGame(_customGameId: string, _guess: string, _skipTitleMap?: boolean, _parentSpan?: string): Promise<Result<GuessDomain, string>> {
         return err(AnonGuessService.guessError);
     }
 }

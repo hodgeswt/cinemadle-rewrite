@@ -26,7 +26,10 @@ export type CustomGameCreateDomain = {
     id: number;
 }
 
-export type CustomGameDomain = {
-    id: string;
-    targetMovieId: number;
+export class CustomGameDomain {
+    @DataType('string')
+    id!: string;
+
+    @DataType('number')
+    targetMovieId!: number;
 }
