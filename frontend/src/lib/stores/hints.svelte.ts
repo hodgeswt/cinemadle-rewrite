@@ -63,7 +63,6 @@ function createHintsStore() {
             update(s => ({ ...s, loading: true, error: null }));
             
             try {
-                
                 const result = await Api.getHints({
                     userToken: userToken,
                     isAnon: false,

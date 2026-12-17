@@ -1,4 +1,3 @@
-import { hasValue } from '$lib/util.ts';
 import { writable } from 'svelte/store';
 import { browser } from '$app/environment';
 import { clearGameStates } from '$lib/business/game/Game.state.svelte.ts';
@@ -11,7 +10,7 @@ type UserStoreData = {
 }
 
 function isUserStoreData(obj: any): obj is UserStoreData {
-    if (!hasValue(obj)) {
+    if (obj === null || obj === undefined) {
         return false;
     }
 

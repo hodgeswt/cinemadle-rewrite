@@ -5,6 +5,7 @@
   },
   "compilerOptions": {
     "module": "nodenext",
-    "moduleResolution": "nodenext"
+    "moduleResolution": "nodenext",
+    "lib": ["dom", "dom.iterable", "esnext", "deno.ns"]
   }
 }
