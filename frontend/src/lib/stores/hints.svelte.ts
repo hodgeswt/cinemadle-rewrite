@@ -1,9 +1,8 @@
 import { writable, get } from 'svelte/store';
 import { type HintsResponseDto, Hints } from '$lib/datamodel/dto.ts';
-import { getHints, getHintsCustomGame } from '$lib/middleware.ts';
 import Logger from '$lib/logger.ts';
 import { Api } from '$lib/api/api.ts';
-
+import { isOk, unwrap } from "$lib/business/funct/result.ts";
 
 export type HintsStore = {
     hints: HintsResponseDto | null;
@@ -64,19 +63,23 @@ function createHintsStore() {
             update(s => ({ ...s, loading: true, error: null }));
             
             try {
-                const result = customGameId 
-                    ? await getHintsCustomGame(customGameId, userToken, parentSpan)
-                    : await getHints(userToken, parentSpan);
                 
-                if (result.ok && result.data) {
-                    const hints = result.data;
+                const result = await Api.getHints({
+                    userToken: userToken,
+                    isAnon: false,
+                    customGameId: customGameId,
+                    parentSpan: parentSpan
+                });
+                
+                if (isOk(result)) {
+                    const hints = unwrap(result);
                     // only the daily game's hints are persisted
                     if (!customGameId) {
                         storeHints(hints);
                     }
                     set({ hints, loading: false, error: null });
                 } else {
-                    update(s => ({ ...s, loading: false, error: result.error ?? 'Failed to fetch hints' }));
+                    update(s => ({ ...s, loading: false, error: 'Failed to fetch hints' }));
                 }
             } catch (e) {
                 Logger.log('hintsStore: error fetching hints: {0}', e);
@@ -88,14 +91,18 @@ function createHintsStore() {
             update(s => ({ ...s, loading: true, error: null }));
             
             try {
-                const result = await Api.getHintsAnon(anonUserId, parentSpan);
+                const result = await Api.getHints({
+                    userToken: anonUserId,
+                    isAnon: true,
+                    parentSpan: parentSpan
+                });
                 
-                if (result.ok && result.data) {
-                    const hints = result.data;
+                if (isOk(result)) {
+                    const hints = unwrap(result);
                     storeHints(hints);
                     set({ hints, loading: false, error: null });
                 } else {
-                    update(s => ({ ...s, loading: false, error: result.error ?? 'Failed to fetch hints' }));
+                    update(s => ({ ...s, loading: false, error: 'Failed to fetch hints' }));
                 }
             } catch (e) {
                 Logger.log('hintsStore: error fetching anon hints: {0}', e);

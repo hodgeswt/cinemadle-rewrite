@@ -1,9 +1,9 @@
-import type { GuessDomain } from "$lib/domain";
-import { find } from "$lib/fuzzy";
+import type { GuessDomain } from "$lib/domain.ts";
+import { find } from "$lib/util/fuzzy.ts";
 import { writable } from "svelte/store";
 import { SvelteMap } from "svelte/reactivity";
 import GameDialogs from "./subcomponents/GameDialogs.svelte";
-import type { IGuessService } from "$lib/services/IGuessService";
+import type { IGuessService } from "$lib/services/IGuessService.ts";
 
 class GameState {
     readonly LIMIT = 10;
