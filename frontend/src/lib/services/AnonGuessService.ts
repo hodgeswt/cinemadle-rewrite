@@ -95,7 +95,7 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
         }
 
         return (ok(unwrap(r)
-                    .map(GuessDtoToDomain)
+                    .self.map(GuessDtoToDomain)
                     .filter(isOk)
                     .map(unwrap)))
     }

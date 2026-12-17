@@ -1,5 +1,4 @@
 import { DataType } from "$lib/business/typing/datatype.ts";
-import { ISelfList } from "$lib/business/typing/utilities.ts";
 
 export class ValidateTokenDto {
   @DataType('boolean', { isSelf: true })
@@ -78,7 +77,7 @@ export class GuessDto {
   title!: string;
 }
 
-export class GuessDtoList extends ISelfList<GuessDto> {
+export class GuessDtoList {
   @DataType(GuessDto, { isList: true, isSelf: true })
   self!: GuessDto[];
 }

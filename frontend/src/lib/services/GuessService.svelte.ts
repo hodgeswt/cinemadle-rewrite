@@ -176,7 +176,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
         }
 
         return (ok(unwrap(r)
-                    .map(GuessDtoToDomain)
+                    .self.map(GuessDtoToDomain)
                     .filter(isOk)
                     .map(unwrap)))
     }

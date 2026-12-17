@@ -52,7 +52,7 @@ export abstract class GuessServiceShared implements IGuessService {
 
             if (isOk(result)) {
                 this._possibleGuesses = unwrap(result);
-                this._possibleGuessTitles = Object.keys(this._possibleGuesses.self);
+                this._possibleGuessTitles = Object.keys(this._possibleGuesses);
                 this._initialized = true;
             }
 
