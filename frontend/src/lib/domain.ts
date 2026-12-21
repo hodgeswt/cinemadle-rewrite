@@ -5,19 +5,33 @@ export class PossibleMediaDomain {
     self!: Record<string, number>;
 }
 
-export type GuessDomain = {
-    title: string;
-    cards: CardDomain[];
-    win: boolean;
+export class CardDomain {
+    @DataType('string')
+    color!: string;
+
+    @DataType('string')
+    title!: string;
+
+    @DataType('string', { isList: true })
+    data!: string[];
+
+    @DataType('number')
+    direction!: number;
+
+    @DataType('string', { isMap: true, isMapList: true })
+    modifiers!: Map<string, string[]>
 };
 
-export type CardDomain = {
-    color: string;
-    title: string;
-    data: string[];
-    direction: number;
-    modifiers: Map<string, string[]>
-};
+export class GuessDomain {
+    @DataType('string')
+    title!: string;
+
+    @DataType(CardDomain, { isList: true })
+    cards!: CardDomain[];
+
+    @DataType('boolean')
+    win!: boolean;
+}
 
 export enum FeatureFlags {
 }

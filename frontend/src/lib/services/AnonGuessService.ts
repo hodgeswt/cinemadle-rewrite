@@ -138,14 +138,14 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
                 return;
             }
 
-            const result = await get(
-                `/guess/anon/${id}`,
-                { date: isoDateNoTime(), userId: anonUserId },
-                undefined,
-                undefined,
-                undefined,
-                span.spanId,
-            );
+            const result = await Api.guess({
+                guessId: String(id),
+                userToken: anonUserId,
+                isAnon: true,
+                gameId: isoDateNoTime(),
+                parentSpan: span?.spanId
+            })
+
 
             const title = skipTitleMap !== true ? guess : this.getTitle(guess);
 
@@ -158,30 +158,7 @@ export class AnonGuessService extends GuessServiceShared implements IGuessServic
             }
 
             span.setAttribute('guess.duplicate', false);
-
-            if (result.ok) {
-                try {
-                    const dto = JSON.parse(result.data as string);
-                    const domain = GuessDtoToDomain(dto);
-
-                    if (isOk(domain)) {
-                        r = ok(unwrap(domain) as GuessDomain);
-                    } else {
-                        span.setStatus('ERROR');
-                        r = err(AnonGuessService.guessError)
-                    }
-
-                    return;
-                }
-                catch {
-                    span.setStatus('ERROR');
-                    r = err(AnonGuessService.guessError);
-                    return;
-                }
-            }
-
-            span.setStatus('ERROR');
-            r = err(AnonGuessService.guessError);
+            r = result;
         }, parentSpan);
 
         return r;

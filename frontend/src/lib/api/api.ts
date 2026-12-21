@@ -1,7 +1,7 @@
 import { RequestBuilder, StatusOnly } from "./request.ts";
-import { CustomGameDomain, PossibleMediaDomain, type GuessDomain } from '$lib/domain.ts';
+import { CustomGameDomain, GuessDomain, PossibleMediaDomain } from '$lib/domain.ts';
 import { type Result, err, isOk, ok } from "$lib/business/funct/result.ts";
-import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, CustomGameCreateDto, GameSummaryDto, ImageDto } from '$lib/datamodel/dto.ts';
+import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto } from '$lib/datamodel/dto.ts';
 import { MediaDtoToGuessDomain } from "$lib/mappers.ts";
 import { activate } from "../business/typing/activator.ts";
 import { withSpan, withSpanR } from '$lib/trace/trace.ts';
@@ -239,6 +239,40 @@ export class Api {
         .To(endpoint)
         .WithMapper(x =>
           Validate(ImageDto, x, undefined, span)
+            ? ok(x)
+            : err('Unable to validate response'));
+
+      r = opts.isCustomGame
+        ? r
+        : r.WithQueryParam('date', opts.gameId);
+
+      r = opts.isAnon
+        ? r.WithQueryParam('userId', opts.userToken)
+        : r.WithAuthorizationToken(opts.userToken);
+
+      const y = await r.Execute();
+      span.setAttribute('ok', isOk(y));
+      return y;
+    });
+  }
+
+  static async guess(opts: { guessId: string, isAnon: boolean, gameId: string, userToken: string, isCustomGame?: boolean, parentSpan?: string }): Promise<Result<GuessDomain, string>> {
+    const spanned = B(withSpanR)(optOf<string>)(opts.parentSpan)('Api.guess');
+
+    return await spanned(async (span) => {
+      const endpoint =
+        opts.isAnon
+          ? '/api/cinemadle/guess/anon'
+          : (
+            opts.isCustomGame
+              ? `/api/custom/${opts.gameId}/guess/${opts.guessId}`
+              : `/api/cinemadle/guess`
+          )
+
+      let r = new RequestBuilder<typeof GuessDomain, GuessDomain>(GuessDomain, span.spanId)
+        .To(endpoint)
+        .WithMapper(x =>
+          Validate(GuessDomain, x, undefined, span)
             ? ok(x)
             : err('Unable to validate response'));
 

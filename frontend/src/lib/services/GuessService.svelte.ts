@@ -1,5 +1,4 @@
 import type { GuessDomain } from "$lib/domain.ts";
-import { get } from "$lib/middleware.ts";
 import { err, isOk, ok, unwrap, type Result } from "$lib/business/funct/result.ts";
 import { isoDateNoTime } from "$lib/util.ts";
 import type { IGuessService } from "./IGuessService.ts";
@@ -60,14 +59,14 @@ export class GuessService extends GuessServiceShared implements IGuessService {
 
             const id = skipTitleMap !== true ? this._possibleGuesses.self[guess] : guess;
             span.setAttribute('guess.finalId', id);
-            const result = await get(
-                `/guess/${id}`,
-                { date: isoDateNoTime() },
-                { Authorization: sget(userStore).jwt },
-                undefined,
-                undefined,
-                span.spanId,
-            );
+            
+            const result = await Api.guess({
+                guessId: String(id),
+                userToken: sget(userStore).jwt,
+                isAnon: false,
+                gameId: isoDateNoTime(),
+                parentSpan: span?.spanId
+            });
 
             const title = skipTitleMap !== true ? guess : this.getTitle(guess);
             span.setAttribute('guess.finalId', title);
@@ -80,25 +79,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
 
             span.setAttribute('guess.duplicate', false);
 
-            if (result.ok) {
-                try {
-                    const dto = JSON.parse(result.data as string);
-                    const domain = GuessDtoToDomain(dto);
-
-                    if (isOk(domain)) {
-                        return ok(unwrap(domain) as GuessDomain);
-                    }
-                    span.setStatus('ERROR');
-                    return err(GuessService.guessError)
-                }
-                catch (e) {
-                    span.setStatus('ERROR');
-                    span.setAttribute('exception', (e as Error).message);
-                    return err(GuessService.guessError)
-                }
-            }
-
-            return err(GuessService.guessError);
+            return result;
         });
     }
 
@@ -120,14 +101,13 @@ export class GuessService extends GuessServiceShared implements IGuessService {
             const id = skipTitleMap !== true ? this._possibleGuesses.self[guess] : guess;
             span.setAttribute('guess.finalId', id);
 
-            const result = await get(
-                `api/custom/${customGameId}/guess/${id}`,
-                null,
-                { Authorization: sget(userStore).jwt },
-                undefined,
-                true,
-                span.spanId,
-            );
+            const result = await Api.guess({
+                guessId: String(id),
+                userToken: sget(userStore).jwt,
+                isAnon: false,
+                gameId: customGameId,
+                parentSpan: span?.spanId
+            });
 
             const title = skipTitleMap !== true ? guess : this.getTitle(guess);
 
@@ -138,26 +118,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                 return err(GuessService.duplicateGuessError);
             }
 
-            if (result.ok) {
-                try {
-                    const dto = JSON.parse(result.data as string);
-                    const domain = GuessDtoToDomain(dto);
-
-                    if (isOk(domain)) {
-                        return ok(unwrap(domain) as GuessDomain);
-                    }
-
-                    span.setStatus('ERROR');
-                    return err(GuessService.guessError)
-                }
-                catch {
-                    span.setStatus('ERROR');
-                    return err(GuessService.guessError)
-                }
-            }
-
-            span.setStatus('ERROR');
-            return err(GuessService.guessError);
+            return result;
         });
     }
 
