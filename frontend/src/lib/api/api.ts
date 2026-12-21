@@ -1,6 +1,6 @@
 import { RequestBuilder, StatusOnly } from "./request.ts";
 import { CustomGameDomain, GuessDomain, PossibleMediaDomain } from '$lib/domain.ts';
-import { type Result, err, isOk, ok } from "$lib/business/funct/result.ts";
+import { type Result, err, isOk, ok, unwrap } from "$lib/business/funct/result.ts";
 import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto } from '$lib/datamodel/dto.ts';
 import { MediaDtoToGuessDomain } from "$lib/mappers.ts";
 import { activate } from "../business/typing/activator.ts";
@@ -11,18 +11,19 @@ import { B } from "$lib/business/funct/combinators.ts";
 import { Validate } from "$lib/business/typing/validations.ts";
 
 export class Api {
+  static readonly PING_LIMIT = 3;
+
   static async ping(parentSpan?: string): Promise<boolean> {
     let pingOk = false;
     await withSpan('Api.ping', async (span) => {
       const req = new RequestBuilder(StatusOnly, span.spanId).To("healthz");
 
       let pingCount = 0;
-      const PING_LIMIT = 3;
 
       do {
         span?.setAttribute("Api.ping.count", pingCount);
         const res = await req.ExecuteStatusOnly();
-        if (res.ok && res.data! === 200) {
+        if (isOk(res) && unwrap(res) === 200) {
           pingOk = true;
           span?.setAttribute("Api.ping.ok", true);
           return;
@@ -30,7 +31,7 @@ export class Api {
 
         pingCount++;
         await new Promise((x) => setTimeout(x, 300));
-      } while (pingCount < PING_LIMIT);
+      } while (pingCount < Api.PING_LIMIT);
 
       span?.setAttribute("Api.ping.ok", false);
     }, parentSpan)
@@ -38,7 +39,7 @@ export class Api {
     return pingOk;
   }
 
-  static async getAnswer(opts: { date: string, customGameId?: string, userToken?: string, parentSpan?: string }): Promise<Result<GuessDomain, string>> {
+  static async getAnswer(opts: { customGameId?: string, userToken?: string, parentSpan?: string }): Promise<Result<GuessDomain, string>> {
     const spanned = B(withSpanR)(optOf<string>)(opts.parentSpan)('Api.getAnswer');
 
     return await spanned(async (span) => {
@@ -47,9 +48,9 @@ export class Api {
         .WithMapper(x => MediaDtoToGuessDomain(x, true));
 
       if (opts.customGameId === undefined) {
-        r = r.WithQueryParam("date", opts.date);
-      } else {
-        r = r.WithAuthorizationToken(opts.userToken ?? "");
+        r = r.WithQueryParam("date", isoDateNoTime());
+      } else if (opts.userToken) {
+        r = r.WithAuthorizationToken(opts.userToken);
       }
 
       const y = await r.Execute();
@@ -63,7 +64,7 @@ export class Api {
     return await spanned(async (span) => {
       const y = await new RequestBuilder<typeof PossibleMediaDto, PossibleMediaDomain>(PossibleMediaDto, span.spanId)
         .To("api/cinemadle/movielist")
-        .WithMapper(x => ok(activate(PossibleMediaDomain, x.self, span.spanId).data!))
+        .WithMapper(x => activate(PossibleMediaDomain, x.self, span.spanId))
         .Execute();
 
       span.setAttribute('ok', isOk(y));

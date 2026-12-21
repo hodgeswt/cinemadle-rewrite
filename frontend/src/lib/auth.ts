@@ -2,11 +2,11 @@ import {
     post,
 } from "$lib/middleware.ts";
 
-import { ok, err, type Result } from "$lib/result.ts";
+import { ok, err, type Result } from "$lib/business/funct/result.ts";
 import { Validate } from "./business/typing/validations.ts";
 import { LoginDto, SignUpErrorDto } from "./datamodel/dto.ts";
 
-export async function logIn(email: string, password: string): Promise<Result<LoginDto>> {
+export async function logIn(email: string, password: string): Promise<Result<LoginDto, string>> {
     const data = await post(
         "login", false,
         JSON.stringify({
@@ -30,7 +30,7 @@ export async function logIn(email: string, password: string): Promise<Result<Log
     return ok(raw as LoginDto)
 }
 
-export async function signUp(email: string, password: string): Promise<Result<SignUpErrorDto | null>> {
+export async function signUp(email: string, password: string): Promise<Result<SignUpErrorDto | null, string>> {
     const data = await post(
         "register",
         false,

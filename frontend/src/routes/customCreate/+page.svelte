@@ -4,7 +4,6 @@
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
 	import { Skeleton } from "$lib/components/ui/skeleton";
-	import { createCustomGame, PING_LIMIT } from "$lib/middleware";
 	import { Container, type IGuessService } from "$lib/services";
 	import { userStore } from "$lib/stores";
 	import { isDarkMode } from "$lib/stores/theme";
@@ -15,6 +14,8 @@
 	import * as AlertDialog from "$lib/components/ui/alert-dialog";
 	import { writable } from "svelte/store";
 	import { toast } from "svelte-sonner";
+    import { Api } from "$lib/api/api";
+    import { isErr, unwrap, unwrapErr } from "$lib/business/funct/result";
 
 	const openError = writable(false);
 	const openSuccess = writable(false);
@@ -47,7 +48,7 @@
 		}
 
 		while (!guessService().isInitialized()) {
-			if (pingCount === PING_LIMIT) {
+			if (pingCount === Api.PING_LIMIT) {
 				serverDown = true;
 				loading = false;
 				return;
@@ -178,18 +179,18 @@
 		shareLink = "";
 		creating = true;
 
-		const result = await createCustomGame(id, $userStore.jwt);
+		const result = await Api.createCustomGame({ id: String(id), userToken: $userStore.jwt });
 
 		creating = false;
 
-		if (!result.ok) {
-			Logger.log("customCreate.submitCustomGame: failed to create custom game {0}", result.error);
-			errorMessage = parseError(result.error);
+		if (isErr(result)) {
+			Logger.log("customCreate.submitCustomGame: failed to create custom game {0}", unwrapErr(result));
+			errorMessage = parseError(unwrapErr(result));
 			openError.set(true);
 			return;
 		}
 
-		const customGame = result.data!;
+		const customGame = unwrap(result);
 		shareLink = `https://cinemadle.com/customGame/${customGame.id}`;
 		openSuccess.set(true);
 		selectedMovieTitle = "";

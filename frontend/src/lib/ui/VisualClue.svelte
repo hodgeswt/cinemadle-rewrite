@@ -1,10 +1,10 @@
 <script lang="ts">
     import Skeleton from "$lib/components/ui/skeleton/skeleton.svelte";
-    import Logger from "$lib/logger";
-    import { PING_LIMIT } from "$lib/middleware";
+    import { Api } from "$lib/api/api";
     import type { IGuessService } from "$lib/services";
     import { Container } from "$lib/services";
     import { onMount } from "svelte";
+    import { isErr, unwrap } from "$lib/business/funct/result";
 
     let loading = $state(true);
     let guessServicePing = $state(0);
@@ -16,7 +16,7 @@
 
     onMount(async () => {
         while (!guessService().isInitialized()) {
-            if (guessServicePing === PING_LIMIT) {
+            if (guessServicePing === Api.PING_LIMIT) {
                 serverDown = true;
                 loading = false;
                 return;
@@ -28,15 +28,13 @@
 
         const result = await guessService().getVisualClue(customGameId ?? undefined);
 
-        if (!result.ok) {
+        if (isErr(result)) {
             serverDown = true;
             loading = false;
             return;
         }
 
-        Logger.log("Image data: {0}", result.data!);
-
-        imageData = result.data!.imageData;
+        imageData = unwrap(result).imageData;
         loading = false;
         serverDown = false;
     });
