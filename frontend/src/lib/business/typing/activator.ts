@@ -1,12 +1,12 @@
 import { getFieldMetadata, type Ctor } from './datatype.ts';
 import { type ValidationErr, Validate } from "./validations.ts";
-import { ok, err, type Result } from '$lib/result.ts';
+import { ok, err, type Result, isErr, unwrap } from '$lib/business/funct/result.ts';
 import { withSpanSync } from '$lib/trace/trace.ts';
 import { TNumber, TBoolean, TString } from '$lib/business/typing/datatype.ts';
 
 // deno-lint-ignore no-explicit-any
-export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string): Result<InstanceType<T>> {
-  let r = err<InstanceType<T>>('<UNK>');
+export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string): Result<InstanceType<T>, string> {
+  let r = err<InstanceType<T>, string>('<UNK>');
   
   withSpanSync('activate', (span) => {
     const errs: ValidationErr[] = [];
@@ -14,7 +14,7 @@ export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string)
       span.setAttribute("validation.success", false);
       span.setAttribute("errors", errs);
 
-      r = err(errs.join(','), span);
+      r = err(errs.join(','));
       return;
     }
 
@@ -48,10 +48,10 @@ export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string)
         } else {
           const x = activate(v.dataType, obj, span.spanId)
 
-          if (!x.ok) {
-            r = err('unable to activate instance', span);
+          if (isErr(x)) {
+            r = err('unable to activate instance');
           } else {
-            o[k] = x.data
+            o[k] = unwrap(x)
           }
 
         }
@@ -75,7 +75,7 @@ export function activate<T extends Ctor>(ctor: T, obj: any, parentSpan?: string)
       span.setStatus('ERROR');
       span.addEvent('exception', { 'message': (e as Error).message });
 
-      r = err('Unable to activate object', span);
+      r = err('Unable to activate object');
     }
   }, parentSpan);
 

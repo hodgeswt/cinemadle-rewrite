@@ -85,8 +85,8 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                     const dto = JSON.parse(result.data as string);
                     const domain = GuessDtoToDomain(dto);
 
-                    if (domain.ok) {
-                        return ok(domain.data as GuessDomain);
+                    if (isOk(domain)) {
+                        return ok(unwrap(domain) as GuessDomain);
                     }
                     span.setStatus('ERROR');
                     return err(GuessService.guessError)
@@ -143,8 +143,8 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                     const dto = JSON.parse(result.data as string);
                     const domain = GuessDtoToDomain(dto);
 
-                    if (domain.ok) {
-                        return ok(domain.data as GuessDomain);
+                    if (isOk(domain)) {
+                        return ok(unwrap(domain) as GuessDomain);
                     }
 
                     span.setStatus('ERROR');
