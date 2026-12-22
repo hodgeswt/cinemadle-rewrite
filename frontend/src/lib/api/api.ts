@@ -1,7 +1,7 @@
 import { RequestBuilder, StatusOnly } from "./request.ts";
 import { CustomGameDomain, GuessDomain, PossibleMediaDomain } from '$lib/domain.ts';
-import { type Result, err, isOk, ok, unwrap } from "$lib/business/funct/result.ts";
-import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto, AnonUserIdDto, GuessDto } from '$lib/datamodel/dto.ts';
+import { type Result, err, isOk, ok, unwrap, unwrapErr } from "$lib/business/funct/result.ts";
+import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto, AnonUserIdDto, GuessDto, LoginDto, SignUpErrorDto } from '$lib/datamodel/dto.ts';
 import { GuessDtoToDomain, MediaDtoToGuessDomain } from "$lib/mappers.ts";
 import { activate } from "../business/typing/activator.ts";
 import { withSpanR } from '$lib/trace/trace.ts';
@@ -13,6 +13,48 @@ import { Validate } from "$lib/business/typing/validations.ts";
 export class Api {
   static readonly PING_LIMIT = 3;
 
+  static async logIn(opts: { email: string, password: string, parentSpan?: string }): Promise<Result<LoginDto, string>> {
+    const spanned = B(withSpanR)(optOf<string>)(opts.parentSpan)('Api.login');
+
+    return await spanned(async (span) => {
+      return await new RequestBuilder<typeof LoginDto, LoginDto>(LoginDto, span.spanId)
+        .To('/api/cinemadle/login')
+        .Method('POST')
+        .WithBody(JSON.stringify({ email: opts.email, password: opts.password }))
+        .Execute();
+    })
+  }
+
+  static async signUp(opts: { email: string, password: string, parentSpan?: string }): Promise<Result<SignUpErrorDto | null, string>> {
+    const spanned = B(withSpanR)(optOf<string>)(opts.parentSpan)('Api.login');
+
+    return await spanned(async (span) => {
+      const r = await new RequestBuilder<typeof StatusOnly, StatusOnly>(StatusOnly, span.spanId)
+        .To('/api/cinemadle/register')
+        .Method('POST')
+        .WithBody(JSON.stringify({ email: opts.email, password: opts.password }))
+        .ExecuteStatusOnly();
+
+      if (isOk(r)) {
+        return ok<SignUpErrorDto | null, string>(null)
+      }
+
+      try {
+        const errMessage = JSON.parse(unwrapErr(r));
+        if (Validate(SignUpErrorDto, errMessage)) {
+          span.setAttribute('signUpErrors.parsed', true);
+          return ok<SignUpErrorDto | null, string>(errMessage as SignUpErrorDto);
+        } else {
+          span.setAttribute('signUpErrors.parsed', false);
+          return err<SignUpErrorDto | null, string>('failed to register; try again later');
+        }
+      } catch (e) {
+        span.addEvent('exception', { 'message': (e as Error).message });
+        return err<SignUpErrorDto | null, string>('unable to parse registration failure');
+      }
+    })
+  }
+
   static async getAnonUserId(parentSpan?: string): Promise<Result<string, string>> {
     const spanned = B(withSpanR)(optOf<string>)(parentSpan)('Api.getAnonUserId');
 
@@ -21,7 +63,7 @@ export class Api {
         .To("/api/cinemadle/anonUserId")
         .WithMapper((x) => ok(x.self))
         .WithoutParsingAsJson();
-        
+
       return await r.Execute();
     });
   }
@@ -196,7 +238,7 @@ export class Api {
 
   static async getGameSummary(opts: { isAnon: boolean, gameId: string, userToken: string, isCustomGame?: boolean, parentSpan?: string }): Promise<Result<GameSummaryDto, string>> {
     const spanned = B(withSpanR)(optOf<string>)(opts.parentSpan)('Api.getGameSummary');
-    
+
     return await spanned(async (span) => {
       const endpoint =
         opts.isAnon
