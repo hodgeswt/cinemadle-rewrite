@@ -1,8 +1,8 @@
 /// <reference path="../../vite-env.d.ts" />
 import { v7 as uuidv7, NIL as UUIDNIL } from 'uuid';
-import { F } from '$lib/business/funct/types.ts';
-import { isSome, none, Option, unwrap } from "$lib/business/funct/option.ts";
-import { err, Result } from "$lib/business/funct/result.ts";
+import { type F } from '$lib/business/funct/types.ts';
+import { isSome, none, type Option, unwrap } from "$lib/business/funct/option.ts";
+import { err, type Result } from "$lib/business/funct/result.ts";
 
 const name = import.meta.env?.VITE_APPLICATION_NAME;
 const version = import.meta.env?.VITE_APPLICATION_VERSION;

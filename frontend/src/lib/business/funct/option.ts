@@ -1,5 +1,5 @@
 import { assert } from "$lib/business/util/assert.ts";
-import { F } from "$lib/business/funct/types.ts";
+import { type F } from "$lib/business/funct/types.ts";
 import { B } from "$lib/business/funct/combinators.ts";
 
 export type Some<T> = {

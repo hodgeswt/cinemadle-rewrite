@@ -4,7 +4,7 @@
     import { Input } from "$lib/components/ui/input";
     import * as AlertDialog from "$lib/components/ui/alert-dialog";
     import { writable } from "svelte/store";
-    import type { Result } from "$lib/result";
+    import { isOk, unwrap, unwrapErr, type Result } from "$lib/business/funct/result";
     import { type SignUpErrorDto } from "$lib/datamodel/dto";
     import { goto } from "$app/navigation";
     import { userStore } from "$lib/stores";
@@ -31,16 +31,16 @@
             return;
         }
 
-        let result: Result<SignUpErrorDto | null> = await signUp(
+        let result: Result<SignUpErrorDto | null, string> = await signUp(
             userEmail,
             userPassword,
         );
 
-        if (result.ok) {
-            if (result.data === null) {
+        if (isOk(result)) {
+            if (unwrap(result) === null) {
                 goto("/login");
             } else {
-                errorMessage = Object.values(result.data!.errors)
+                errorMessage = Object.values((unwrapErr(result) ?? { errors: {} }).errors)
                     .flat()
                     .join("\n");
                 openError.set(true);

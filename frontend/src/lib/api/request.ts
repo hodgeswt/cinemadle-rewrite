@@ -121,11 +121,11 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
     const parsed = activate(this.ctor, JSON.parse(responseData), this.span?.spanId);
     this.span?.end();
-    if (!parsed.ok) {
+    if (isErr(parsed)) {
       return err(`Error: got a valid api response, but was unable to parse to desired type: ${this.ctx.toString()}`);
     }
 
-    return this.GetMapper()(parsed.data!)
+    return this.GetMapper()(unwrap(parsed))
   }
 
   public async ExecuteStatusOnly(): Promise<Result<number, string>> {

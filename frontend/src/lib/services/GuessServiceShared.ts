@@ -3,7 +3,7 @@ import type { GameSummaryDto, ImageDto } from "$lib/datamodel/dto.ts";
 import type { IGuessService } from "./IGuessService.ts";
 import { Api } from "$lib/api/api.ts";
 import { withSpan } from '$lib/trace/trace.ts';
-import { isOk, Result, unwrap } from "$lib/business/funct/result.ts";
+import { isOk, type Result, unwrap } from "$lib/business/funct/result.ts";
 
 export abstract class GuessServiceShared implements IGuessService {
     static guessError = "error making that guess! try another option.";

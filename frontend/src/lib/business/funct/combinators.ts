@@ -1,4 +1,4 @@
-import { F } from "$lib/business/funct/types.ts";
+import { type F } from "$lib/business/funct/types.ts";
 
 export const Apply = <T, U>(f: F<T, U>) => (x: T): U => f(x)
 export const A = Apply

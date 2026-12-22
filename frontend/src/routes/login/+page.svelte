@@ -5,7 +5,7 @@
     import * as AlertDialog from "$lib/components/ui/alert-dialog";
     import { writable } from "svelte/store";
     import { userStore } from "$lib/stores";
-    import type { Result } from "$lib/result";
+    import { isOk, unwrap, type Result } from "$lib/business/funct/result";
     import { type LoginDto } from "$lib/datamodel/dto";
     import { goto } from "$app/navigation";
     import Header from "$lib/ui/Header.svelte";
@@ -20,13 +20,13 @@
     }
 
     async function performLogIn(): Promise<void> {
-        let result: Result<LoginDto> = await logIn(userEmail, userPassword);
+        let result: Result<LoginDto, string> = await logIn(userEmail, userPassword);
 
-        if (result.ok) {
+        if (isOk(result)) {
             userStore.setLoggedIn(
                 userEmail,
-                `Bearer ${result.data!.accessToken}`,
-                result.data!.refreshToken,
+                `Bearer ${unwrap(result).accessToken}`,
+                unwrap(result).refreshToken,
             );
             goto("/");
         } else {

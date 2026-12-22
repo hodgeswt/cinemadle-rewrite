@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from 'node:assert';
-import { optBind, isNone, isSome, none, Option, some, unwrap, optChain } from "$lib/business/funct/option.ts";
+import { optBind, isNone, isSome, none, type Option, some, unwrap, optChain } from "$lib/business/funct/option.ts";
 
 describe("option", () => {
   describe("some", () => {

@@ -1,15 +1,15 @@
 import { MediaDto, CustomGameCreateDto, GuessDto, CustomGameDto } from "$lib/datamodel/dto.ts";
 import { type CardDomain, type GuessDomain, type CustomGameCreateDomain, type CustomGameDomain } from "$lib/domain.ts";
-import { err, ok, type Result } from "$lib/business/funct/result.ts";
+import { err, isErr, ok, unwrap, type Result } from "$lib/business/funct/result.ts";
 import { activate } from "./business/typing/activator.ts";
 import { Validate } from "./business/typing/validations.ts";
 
 export function GuessDtoToDomain(dto: unknown): Result<GuessDomain, string> {
     const activated = activate(GuessDto, dto);
-    if (!activated.ok) {
+    if (isErr(activated)) {
         return err("Invalid data type");
     }
-    const guess = activated.data!;
+    const guess = unwrap(activated);
     const out = {
         title: guess.title,
         cards: [],

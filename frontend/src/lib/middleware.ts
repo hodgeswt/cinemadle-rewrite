@@ -4,7 +4,7 @@ import Logger from "./logger.ts";
 import { userStore } from "$lib/stores/index.ts";
 import { withSpan, withSpanV } from '$lib/trace/trace.ts';
 import { Api } from "$lib/api/api.ts";
-import { none, Option, optOf, some } from "$lib/business/funct/option.ts";
+import { none, type Option, optOf, some } from "$lib/business/funct/option.ts";
 import { B } from "$lib/business/funct/combinators.ts";
 
 
