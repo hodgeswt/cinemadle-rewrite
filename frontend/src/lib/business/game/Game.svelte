@@ -2,11 +2,7 @@
   import BuyMeAPizza from "$lib/ui/BuyMeAPizza.svelte";
   import HintsDisplay from "$lib/ui/HintsDisplay.svelte";
   import { flip } from "svelte/animate";
-  import {
-    getAnswer,
-    getCustomGameAnswer,
-    validateAndRefreshToken,
-  } from "$lib/middleware";
+  import { validateAndRefreshToken } from "$lib/middleware";
   import { onMount } from "svelte";
   import { userStore, hintsStore } from "$lib/stores";
   import { toast } from "svelte-sonner";
@@ -22,6 +18,8 @@
   import Guess from "./subcomponents/Guess.svelte";
   import { withSpan } from "$lib/trace/trace";
   import { isoDateNoTime } from "$lib/util";
+  import { Api } from "$lib/api/api";
+  import { isErr, unwrap, unwrapErr } from "$lib/business/funct/result";
 
   type PropsType = {
     gameId: string;
@@ -45,19 +43,23 @@
   };
 
   onMount(async () => {
-    await withSpan('game-onmount', async (span) => {
+    await withSpan("game-onmount", async (span) => {
       try {
         game.guessService = guessService;
         game.isCustomGame = isCustomGame;
 
-        span.setAttribute('context.gameId', customGameId ?? isoDateNoTime() );
-        span.setAttribute('context.isCustomGame', customGameId ? true : false);
+        span.setAttribute("context.gameId", customGameId ?? isoDateNoTime());
+        span.setAttribute("context.isCustomGame", customGameId ? true : false);
 
         let promises = [];
 
         if ($userStore.loggedIn) {
           promises.push(
-            validateAndRefreshToken($userStore.jwt, $userStore.refreshToken, span.spanId),
+            validateAndRefreshToken(
+              $userStore.jwt,
+              $userStore.refreshToken,
+              span.spanId,
+            ),
           );
         }
 
@@ -71,13 +73,17 @@
         promises.push(
           (async () => {
             const answer = customGameId
-              ? await getCustomGameAnswer(customGameId, $userStore.jwt, span.spanId)
-              : await getAnswer(gameId, span.spanId);
-            if (answer.error) {
-              throw new Error(answer.error!);
+              ? await Api.getAnswer({
+                  customGameId: customGameId,
+                  userToken: $userStore.jwt,
+                  parentSpan: span.spanId,
+                })
+              : await Api.getAnswer({ parentSpan: span.spanId });
+            if (isErr(answer)) {
+              throw new Error(unwrapErr(answer));
             }
 
-            game.answer = answer.data!;
+            game.answer = unwrap(answer);
           })(),
         );
 
@@ -86,30 +92,30 @@
         await Promise.allSettled(promises);
 
         const prev = await guessService.getPreviousGuesses(customGameId, span);
-        if (!prev.ok) {
-          span.setStatus('ERROR');
-          throw new Error(prev.error!);
+        if (isErr(prev)) {
+          span.setStatus("ERROR");
+          throw new Error(unwrapErr(prev));
         }
 
-        game.guesses = prev.data!;
+        game.guesses = unwrap(prev);
         game.gameLoading = false;
       } catch (e) {
         openError("Unable to contact server.");
-        span.setStatus('ERROR');
+        span.setStatus("ERROR");
         game.gameLoading = false;
       }
 
-      span.setStatus('OK');
+      span.setStatus("OK");
     });
   });
 
   async function showShareSheet(_event: Event): Promise<void> {
-    await withSpan('show-share-sheet', async (span) => {
+    await withSpan("show-share-sheet", async (span) => {
       span.setAttribute("game.id", customGameId ?? isoDateNoTime());
       span.setAttribute("game.isCustomGame", customGameId ? true : false);
 
       const result = await guessService.getGameSummary(customGameId, span);
-      game.shareData = !result.ok ? [result.error!] : result.data!.summary;
+      game.shareData = isErr(result) ? [unwrapErr(result)] : unwrap(result).summary;
       game.dialogs?.open({
         titleText: "your results",
         dialogId: "results",
@@ -142,22 +148,27 @@
   }
 
   async function makeGuess(guess: string): Promise<void> {
-    await withSpan('make-guess', async (span) => {
+    await withSpan("make-guess", async (span) => {
       span.setAttribute("guess.id", guess);
       span.setAttribute("guess.gameId", customGameId ?? isoDateNoTime());
       let result = customGameId
-        ? await guessService.guessCustomGame(customGameId, guess, undefined, span.spanId)
+        ? await guessService.guessCustomGame(
+            customGameId,
+            guess,
+            undefined,
+            span.spanId,
+          )
         : await guessService.guess(guess, undefined, span.spanId);
 
-      if (!result.ok) {
-        openError('asdf' + result.error!);
-        span.setStatus('ERROR');
+      if (isErr(result)) {
+        openError(unwrapErr(result));
+        span.setStatus("ERROR");
         return;
       }
 
-      game.guesses.push(result.data!);
+      game.guesses.push(unwrap(result));
 
-      span.setStatus('OK');
+      span.setStatus("OK");
     });
 
     // Refresh hints after successful guess (non-blocking)
@@ -174,7 +185,9 @@
       hintsStore.fetchHints($userStore.jwt, customGameId, parentSpan);
     } else {
       const anonUserId = localStorage.getItem("anonUserId");
-      hintsStore.fetchHintsAnon(anonUserId ?? "", parentSpan);
+      if (anonUserId) {
+        hintsStore.fetchHintsAnon(anonUserId ?? "", parentSpan);
+      }
     }
   }
 

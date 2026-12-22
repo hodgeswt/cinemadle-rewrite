@@ -1,14 +1,13 @@
 <script lang="ts">
-    import { healthcheck } from "$lib/middleware";
     import { onMount } from "svelte";
-    import { AnonGuessService, Container, GuessService, type IGuessService } from "$lib/services";
+    import { Container } from "$lib/services";
     import PageWrapper from "$lib/ui/PageWrapper.svelte";
     import Game from "$lib/business/game/Game.svelte";
     import { isoDateNoTime } from "$lib/util";
     import { getGameState } from "$lib/business/game/Game.state.svelte";
     import Header from "$lib/ui/Header.svelte";
     import { withSpan } from "$lib/trace/trace";
-    import { userStore } from "$lib/stores";
+    import { Api } from "$lib/api/api";
 
     let gameId = $state(isoDateNoTime());
 
@@ -22,7 +21,7 @@
             span.addEvent("pageLoad");
             game.parentLoading = true;
             try {
-                serverDown = !(await healthcheck(span.spanId));
+                serverDown = !(await Api.ping(span.spanId));
                 span.setAttribute("healthcheck.ok", !serverDown);
             } catch (e) {
                 span.setAttribute("healthcheck.ok", false);

@@ -1,5 +1,23 @@
 import { DataType } from "$lib/business/typing/datatype.ts";
 
+export class AnonUserIdDto {
+  @DataType('string', { isSelf: true })
+  self!: string;
+}
+
+export class ValidateTokenDto {
+  @DataType('boolean', { isSelf: true })
+  self!: boolean;
+}
+
+export class RefreshTokenDto {
+  @DataType('string')
+  accessToken!: string;
+
+  @DataType('string')
+  refreshToken!: string
+}
+
 export class SignUpErrorDto {
   @DataType('string', { isMap: true, isMapList: true })
   errors!: Map<string, string[]>;
@@ -62,6 +80,11 @@ export class GuessDto {
 
   @DataType('string')
   title!: string;
+}
+
+export class GuessDtoList {
+  @DataType(GuessDto, { isList: true, isSelf: true })
+  self!: GuessDto[];
 }
 
 export class PersonDto {

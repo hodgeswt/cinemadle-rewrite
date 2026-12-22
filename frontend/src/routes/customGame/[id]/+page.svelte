@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { healthcheck } from "$lib/middleware";
     import { onMount } from "svelte";
     import { Container, type IGuessService } from "$lib/services";
     import Header from "$lib/ui/Header.svelte";
     import PageWrapper from "$lib/ui/PageWrapper.svelte";
     import { getGameState } from "$lib/business/game/Game.state.svelte";
     import Game from "$lib/business/game/Game.svelte";
+    import { Api } from "$lib/api/api";
 
     let { data }: { data: { id: string } } = $props();
     let gameId = data.id;
@@ -17,7 +17,7 @@
     onMount(async () => {
         game.parentLoading = true;
         try {
-            serverDown = !(await healthcheck());
+            serverDown = !(await Api.ping());
         } catch (e) {
             serverDown = true;
         }

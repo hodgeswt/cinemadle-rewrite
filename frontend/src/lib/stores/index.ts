@@ -1,2 +1,2 @@
-export { userStore } from './user.svelte'
-export { hintsStore } from './hints.svelte'
+export { userStore } from './user.svelte.ts'
+export { hintsStore } from './hints.svelte.ts'
