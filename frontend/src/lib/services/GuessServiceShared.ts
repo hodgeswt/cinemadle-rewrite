@@ -1,4 +1,4 @@
-import type { GuessDomain, PossibleMediaDomain } from "$lib/domain.ts";
+import type { GuessDomain } from "$lib/domain.ts";
 import type { GameSummaryDto, ImageDto } from "$lib/datamodel/dto.ts";
 import type { IGuessService } from "./IGuessService.ts";
 import { Api } from "$lib/api/api.ts";
@@ -16,13 +16,13 @@ export abstract class GuessServiceShared implements IGuessService {
     protected _guesses: string[] = [];
 
     protected _possibleGuessTitles: string[] = [];
-    protected _possibleGuesses: PossibleMediaDomain = { self: {} as Record<string, number> };
+    protected _possibleGuesses: Record<string, number> = {};
 
     constructor() {
         this._initialized = false;
     }
 
-    possibleGuesses(): PossibleMediaDomain {
+    possibleGuesses(): Record<string, number> {
         return this._possibleGuesses;
     }
 
@@ -51,7 +51,7 @@ export abstract class GuessServiceShared implements IGuessService {
             const result = await Api.getPossibleMovies(span?.spanId);
 
             if (isOk(result)) {
-                this._possibleGuesses = unwrap(result);
+                this._possibleGuesses = unwrap(result).self;
                 this._possibleGuessTitles = Object.keys(this._possibleGuesses);
                 this._initialized = true;
             }
@@ -64,7 +64,7 @@ export abstract class GuessServiceShared implements IGuessService {
 
     protected getTitle(guess: string): string {
         return Object.keys(this._possibleGuesses.self).find(
-            (x) => this._possibleGuesses.self[x]?.toString() === guess,
+            (x) => this._possibleGuesses[x]?.toString() === guess,
         ) ?? "unknown";
     }
 

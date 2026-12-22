@@ -57,7 +57,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                 return err("Invalid guess");
             }
 
-            const id = skipTitleMap !== true ? this._possibleGuesses.self[guess] : guess;
+            const id = skipTitleMap !== true ? this._possibleGuesses[guess] : guess;
             span.setAttribute('guess.finalId', id);
             
             const result = await Api.guess({
@@ -98,7 +98,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                 return err("Invalid custom game ID");
             }
 
-            const id = skipTitleMap !== true ? this._possibleGuesses.self[guess] : guess;
+            const id = skipTitleMap !== true ? this._possibleGuesses[guess] : guess;
             span.setAttribute('guess.finalId', id);
 
             const result = await Api.guess({

@@ -47,6 +47,7 @@ interface SpanExporter {
 class ConsoleExporter {
   public export(span: DataSpan): void {
     console.log(span);
+    console.log(JSON.stringify(span));
   }
 }
 

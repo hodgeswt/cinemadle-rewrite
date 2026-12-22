@@ -1,5 +1,10 @@
 import { DataType } from "$lib/business/typing/datatype.ts";
 
+export class AnonUserIdDto {
+  @DataType('string', { isSelf: true })
+  self!: string;
+}
+
 export class ValidateTokenDto {
   @DataType('boolean', { isSelf: true })
   self!: boolean;

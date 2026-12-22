@@ -1,10 +1,10 @@
 import { RequestBuilder, StatusOnly } from "./request.ts";
 import { CustomGameDomain, GuessDomain, PossibleMediaDomain } from '$lib/domain.ts';
 import { type Result, err, isOk, ok, unwrap } from "$lib/business/funct/result.ts";
-import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto } from '$lib/datamodel/dto.ts';
-import { MediaDtoToGuessDomain } from "$lib/mappers.ts";
+import { HintsResponseDto, MediaDto, PossibleMediaDto, RefreshTokenDto, ValidateTokenDto, GuessDtoList, CustomGameDto, GameSummaryDto, ImageDto, AnonUserIdDto, GuessDto } from '$lib/datamodel/dto.ts';
+import { GuessDtoToDomain, MediaDtoToGuessDomain } from "$lib/mappers.ts";
 import { activate } from "../business/typing/activator.ts";
-import { withSpan, withSpanR } from '$lib/trace/trace.ts';
+import { withSpanR } from '$lib/trace/trace.ts';
 import { isoDateNoTime } from "../util.ts";
 import { optOf } from "$lib/business/funct/option.ts";
 import { B } from "$lib/business/funct/combinators.ts";
@@ -13,20 +13,33 @@ import { Validate } from "$lib/business/typing/validations.ts";
 export class Api {
   static readonly PING_LIMIT = 3;
 
+  static async getAnonUserId(parentSpan?: string): Promise<Result<string, string>> {
+    const spanned = B(withSpanR)(optOf<string>)(parentSpan)('Api.getAnonUserId');
+
+    return await spanned(async (span) => {
+      const r = new RequestBuilder<typeof AnonUserIdDto, string>(AnonUserIdDto, span.spanId)
+        .To("/api/cinemadle/anonUserId")
+        .WithMapper((x) => ok(x.self))
+        .WithoutParsingAsJson();
+        
+      return await r.Execute();
+    });
+  }
+
   static async ping(parentSpan?: string): Promise<boolean> {
-    let pingOk = false;
-    await withSpan('Api.ping', async (span) => {
-      const req = new RequestBuilder(StatusOnly, span.spanId).To("healthz");
+    const spanned = B(withSpanR)(optOf<string>)(parentSpan)('Api.ping');
+
+    const pingResult = await spanned(async (span): Promise<Result<boolean, string>> => {
+      const r = new RequestBuilder(StatusOnly, span.spanId).To("healthz");
 
       let pingCount = 0;
 
       do {
         span?.setAttribute("Api.ping.count", pingCount);
-        const res = await req.ExecuteStatusOnly();
-        if (isOk(res) && unwrap(res) === 200) {
-          pingOk = true;
+        const res = await r.ExecuteStatusOnly();
+        if (isOk(res) && unwrap(res) == 200) {
           span?.setAttribute("Api.ping.ok", true);
-          return;
+          return ok(true);
         }
 
         pingCount++;
@@ -34,9 +47,10 @@ export class Api {
       } while (pingCount < Api.PING_LIMIT);
 
       span?.setAttribute("Api.ping.ok", false);
-    }, parentSpan)
+      return err('ping failed');
+    });
 
-    return pingOk;
+    return isOk(pingResult);
   }
 
   static async getAnswer(opts: { customGameId?: string, userToken?: string, parentSpan?: string }): Promise<Result<GuessDomain, string>> {
@@ -263,19 +277,16 @@ export class Api {
     return await spanned(async (span) => {
       const endpoint =
         opts.isAnon
-          ? '/api/cinemadle/guess/anon'
+          ? `/api/cinemadle/guess/anon/${opts.guessId}`
           : (
             opts.isCustomGame
               ? `/api/custom/${opts.gameId}/guess/${opts.guessId}`
-              : `/api/cinemadle/guess`
+              : `/api/cinemadle/guess/${opts.guessId}`
           )
 
-      let r = new RequestBuilder<typeof GuessDomain, GuessDomain>(GuessDomain, span.spanId)
+      let r = new RequestBuilder<typeof GuessDto, GuessDomain>(GuessDto, span.spanId)
         .To(endpoint)
-        .WithMapper(x =>
-          Validate(GuessDomain, x, undefined, span)
-            ? ok(x)
-            : err('Unable to validate response'));
+        .WithMapper(GuessDtoToDomain);
 
       r = opts.isCustomGame
         ? r

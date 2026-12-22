@@ -161,7 +161,7 @@
         : await guessService.guess(guess, undefined, span.spanId);
 
       if (isErr(result)) {
-        openError("asdf" + unwrapErr(result));
+        openError(unwrapErr(result));
         span.setStatus("ERROR");
         return;
       }
@@ -185,7 +185,9 @@
       hintsStore.fetchHints($userStore.jwt, customGameId, parentSpan);
     } else {
       const anonUserId = localStorage.getItem("anonUserId");
-      hintsStore.fetchHintsAnon(anonUserId ?? "", parentSpan);
+      if (anonUserId) {
+        hintsStore.fetchHintsAnon(anonUserId ?? "", parentSpan);
+      }
     }
   }
 

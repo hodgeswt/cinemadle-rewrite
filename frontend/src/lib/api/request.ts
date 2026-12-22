@@ -20,6 +20,9 @@ class ApiRequest {
 
   body?: unknown
 
+  @DataType('boolean', { optional: true })
+  isNotJson?: boolean
+
   @DataType('string')
   contentType!: string
 
@@ -37,6 +40,7 @@ class ApiRequest {
       contentType: ${this.contentType}
       queryParams: ${this.queryParams?.size ?? 0}
       body: ${this.body ? "***" : null }
+      isNotJson: ${ this.isNotJson ?? false }
     `;
   }
 }
@@ -52,7 +56,6 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
   private readonly host = import.meta.env.VITE_API_ENDPOINT;
 
-
   constructor(ctor: TRequest, parentSpan?: string) {
     this.span = newSpan('request', parentSpan);
     this.ctx = {
@@ -60,13 +63,18 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
       endpoint: "",
       method: "",
       contentType: "application/json",
-      queryParams: new Map<string, string>()
+      queryParams: new Map<string, string>(),
     };
     this.ctor = ctor;
   }
 
   public To(endpoint: string): RequestBuilder<TRequest, TResponse> {
     this.ctx.endpoint = endpoint;
+    return this;
+  }
+
+  public WithoutParsingAsJson(): RequestBuilder<TRequest, TResponse> {
+    this.ctx.isNotJson = true;
     return this;
   }
 
@@ -108,7 +116,11 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
     let responseData: string;
     try {
-      responseData = JSON.stringify(await unwrap(apiResponse).json());
+      if (!this.ctx.isNotJson) {
+        responseData = JSON.stringify(await unwrap(apiResponse).json());
+      } else {
+        responseData = await unwrap(apiResponse).text();
+      }
       this.span?.setAttribute("http.response.size", responseData.length);
     }
     catch (e) {
@@ -119,7 +131,11 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
       return err(`Error: unable to parse api response: ${e}`)
     }
 
-    const parsed = activate(this.ctor, JSON.parse(responseData), this.span?.spanId);
+    this.span?.setAttribute('parsingAsJson', !this.ctx.isNotJson);
+
+    const b = this.ctx.isNotJson ? responseData : JSON.parse(responseData)
+
+    const parsed = activate(this.ctor, b, this.span?.spanId);
     this.span?.end();
     if (isErr(parsed)) {
       return err(`Error: got a valid api response, but was unable to parse to desired type: ${this.ctx.toString()}`);
@@ -159,9 +175,11 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
     const headers = this.BuildHeaders();
 
+    const method = this.ctx.method === "" ? "GET" : this.ctx.method;
+
     try {
       const r = await fetch(uri, {
-        method: this.ctx.method,
+        method: method,
         headers: headers,
         // deno-lint-ignore no-explicit-any
         body: (this.ctx.body as any)
@@ -172,6 +190,7 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
       return r.ok ? ok(r) : err('http error code');
     } catch (e) {
       this.span?.setAttribute("http.response.failed", true);
+      this.span?.addEvent('exception', { 'message': (e as Error).message } );
       return err(`Unable to make request: ${e}`)
     }
   }
