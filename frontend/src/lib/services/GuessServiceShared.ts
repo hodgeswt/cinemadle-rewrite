@@ -63,7 +63,7 @@ export abstract class GuessServiceShared implements IGuessService {
     }
 
     protected getTitle(guess: string): string {
-        return Object.keys(this._possibleGuesses.self).find(
+        return Object.keys(this._possibleGuesses).find(
             (x) => this._possibleGuesses[x]?.toString() === guess,
         ) ?? "unknown";
     }

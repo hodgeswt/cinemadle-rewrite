@@ -10,7 +10,7 @@ describe('sign up page', () => {
     goToPage('sign up');
   })
 
-  afterEach(async () => {
+  afterEach(() => {
     cy.destroyDatabase();
   });
 
