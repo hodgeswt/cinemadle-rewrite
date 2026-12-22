@@ -150,8 +150,7 @@ export class Api {
 
     return await spanned(async (span) => {
       let r = new RequestBuilder<typeof GuessDtoList, GuessDtoList>(GuessDtoList, span.spanId)
-        .WithQueryParam("date", isoDateNoTime())
-        .WithMapper(x => Validate(GuessDtoList, x, undefined, span) ? ok(x) : err('Unable to validate response'));
+        .WithQueryParam("date", isoDateNoTime());
 
       if (opts.isAnon) {
         r = r
