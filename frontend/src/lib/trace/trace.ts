@@ -46,8 +46,10 @@ interface SpanExporter {
 
 class ConsoleExporter {
   public export(span: DataSpan): void {
-    console.log(span);
-    console.log(JSON.stringify(span));
+    if (!import.meta.env.VITE_PROD) {
+      console.log(span);
+      console.log(JSON.stringify(span));
+    }
   }
 }
 
