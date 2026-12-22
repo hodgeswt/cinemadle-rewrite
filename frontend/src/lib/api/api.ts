@@ -215,6 +215,8 @@ export class Api {
     return await spanned(async (span) => {
       const y = await new RequestBuilder<typeof CustomGameDomain, CustomGameDomain>(CustomGameDomain, span.spanId)
         .To("/api/custom/create")
+        .Method('POST')
+        .WithBody(JSON.stringify({ id: Number(opts.id) }))
         .WithAuthorizationToken(opts.userToken)
         .Execute();
 
