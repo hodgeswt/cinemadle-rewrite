@@ -33,6 +33,7 @@ export class Api {
         .To('/api/cinemadle/register')
         .Method('POST')
         .WithBody(JSON.stringify({ email: opts.email, password: opts.password }))
+        .WithErrorBody()
         .ExecuteStatusOnly();
 
       if (isOk(r)) {

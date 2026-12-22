@@ -54,6 +54,8 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
   ctor: TRequest
   span: Span | undefined
 
+  private returnErrorBody = false;
+
   private readonly host = import.meta.env.VITE_API_ENDPOINT;
 
   constructor(ctor: TRequest, parentSpan?: string) {
@@ -70,6 +72,12 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
   public To(endpoint: string): RequestBuilder<TRequest, TResponse> {
     this.ctx.endpoint = endpoint;
+    return this;
+  }
+
+  // on a non-2xx response, make the error string the response body instead of a generic message
+  public WithErrorBody(): RequestBuilder<TRequest, TResponse> {
+    this.returnErrorBody = true;
     return this;
   }
 
@@ -187,7 +195,11 @@ export class RequestBuilder<TRequest extends Ctor, TResponse> {
 
       this.span?.setAttribute("http.response.statusCode", r.status);
 
-      return r.ok ? ok(r) : err('http error code');
+      if (r.ok) {
+        return ok(r);
+      }
+
+      return err(this.returnErrorBody ? await r.text() : 'http error code');
     } catch (e) {
       this.span?.setAttribute("http.response.failed", true);
       this.span?.addEvent('exception', { 'message': (e as Error).message } );

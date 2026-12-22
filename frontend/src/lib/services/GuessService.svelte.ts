@@ -106,6 +106,7 @@ export class GuessService extends GuessServiceShared implements IGuessService {
                 userToken: sget(userStore).jwt,
                 isAnon: false,
                 gameId: customGameId,
+                isCustomGame: true,
                 parentSpan: span?.spanId
             });
 

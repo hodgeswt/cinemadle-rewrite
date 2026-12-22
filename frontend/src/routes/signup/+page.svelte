@@ -40,11 +40,14 @@
             if (unwrap(result) === null) {
                 goto("/login");
             } else {
-                errorMessage = Object.values((unwrapErr(result) ?? { errors: {} }).errors)
+                errorMessage = Object.values((unwrap(result) ?? { errors: {} }).errors)
                     .flat()
                     .join("\n");
                 openError.set(true);
             }
+        } else {
+            errorMessage = unwrapErr(result);
+            openError.set(true);
         }
     }
 
