@@ -174,10 +174,6 @@ export class Api {
       const y = await new RequestBuilder<typeof CustomGameDomain, CustomGameDomain>(CustomGameDomain, span.spanId)
         .To("/api/custom/create")
         .WithAuthorizationToken(opts.userToken)
-        .WithMapper(x =>
-          Validate(CustomGameDomain, x, undefined, span)
-            ? ok(x)
-            : err('Unable to validate response'))
         .Execute();
 
       span.setAttribute('ok', isOk(y));
@@ -191,10 +187,6 @@ export class Api {
       const y = await new RequestBuilder<typeof CustomGameDto, CustomGameDto>(CustomGameDto, span.spanId)
         .To(`/api/custom/${opts.customGameId}`)
         .WithAuthorizationToken(opts.userToken)
-        .WithMapper(x =>
-          Validate(CustomGameDomain, x, undefined, span)
-            ? ok(x)
-            : err('Unable to validate response'))
         .Execute();
 
       span.setAttribute('ok', isOk(y));
@@ -216,11 +208,7 @@ export class Api {
           )
 
       let r = new RequestBuilder<typeof GameSummaryDto, GameSummaryDto>(GameSummaryDto, span.spanId)
-        .To(endpoint)
-        .WithMapper(x =>
-          Validate(GameSummaryDto, x, undefined, span)
-            ? ok(x)
-            : err('Unable to validate response'));
+        .To(endpoint);
 
       r = opts.isCustomGame
         ? r
@@ -250,11 +238,7 @@ export class Api {
           )
 
       let r = new RequestBuilder<typeof ImageDto, ImageDto>(ImageDto, span.spanId)
-        .To(endpoint)
-        .WithMapper(x =>
-          Validate(ImageDto, x, undefined, span)
-            ? ok(x)
-            : err('Unable to validate response'));
+        .To(endpoint);
 
       r = opts.isCustomGame
         ? r
